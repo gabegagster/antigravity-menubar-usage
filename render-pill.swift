@@ -4,6 +4,8 @@ import Foundation
 struct PillItem: Decodable {
     let frac: Double
     let label: String
+    let prefix: String?
+    let sep: Bool?
 }
 
 struct PillRequest: Decodable {
@@ -39,16 +41,26 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     let leftMargin: CGFloat = 1.0
     let rightMargin: CGFloat = 1.0
     let ringDiameter: CGFloat = 13.0
-    let ringRadius: CGFloat = 5.4
-    let lineWidth: CGFloat = 2.2
+    let ringRadius: CGFloat = 5.5
+    let lineWidth: CGFloat = 2.0
     let ringLabelGap: CGFloat = 4.0
+    let prefixGap: CGFloat = 4.0
     let itemGap: CGFloat = 9.0
+    let sepPad: CGFloat = 7.0
+    let sepWidth: CGFloat = 1.0
+    let sepHeight: CGFloat = 11.0
     let warnGap: CGFloat = 3.0
 
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .medium)
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .regular)
     let textColor = dark
         ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.95)
         : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.88)
+    let prefixColor = dark
+        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.68)
+        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.58)
+    let sepColor = dark
+        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
+        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.22)
     let trackColor = dark
         ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24)
         : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.19)
@@ -65,12 +77,22 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
         .font: font,
         .foregroundColor: warnColor,
     ]
+    let prefixAttrs: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: prefixColor,
+    ]
     let textAttrs: [NSAttributedString.Key: Any] = [
         .font: font,
         .foregroundColor: textColor,
     ]
 
     let warnStr = NSAttributedString(string: "!", attributes: warnAttrs)
+    let prefixStrs: [NSAttributedString?] = request.items.map { item in
+        if let p = item.prefix, !p.isEmpty {
+            return NSAttributedString(string: p, attributes: prefixAttrs)
+        }
+        return nil
+    }
     let labelStrs = request.items.map { NSAttributedString(string: $0.label, attributes: textAttrs) }
 
     var ptW = leftMargin
@@ -79,7 +101,14 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     }
     for (idx, item) in request.items.enumerated() {
         if idx > 0 {
-            ptW += itemGap
+            if item.sep == true {
+                ptW += sepPad + sepWidth + sepPad
+            } else {
+                ptW += itemGap
+            }
+        }
+        if let pStr = prefixStrs[idx] {
+            ptW += ceil(pStr.size().width) + prefixGap
         }
         ptW += ringDiameter
         if !item.label.isEmpty {
@@ -116,6 +145,8 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     NSGraphicsContext.current = ctx
     defer { NSGraphicsContext.restoreGraphicsState() }
 
+    ctx.cgContext.setAllowsFontSmoothing(false)
+    ctx.cgContext.setShouldSmoothFonts(false)
     ctx.imageInterpolation = .high
     ctx.shouldAntialias = true
 
@@ -132,7 +163,20 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
 
     for (idx, item) in request.items.enumerated() {
         if idx > 0 {
-            cursorX += itemGap
+            if item.sep == true {
+                cursorX += sepPad
+                sepColor.setFill()
+                let sepY = (ptH - sepHeight) / 2.0
+                NSRect(x: cursorX, y: sepY, width: sepWidth, height: sepHeight).fill()
+                cursorX += sepWidth + sepPad
+            } else {
+                cursorX += itemGap
+            }
+        }
+
+        if let pStr = prefixStrs[idx] {
+            pStr.draw(at: NSPoint(x: cursorX, y: originY))
+            cursorX += ceil(pStr.size().width) + prefixGap
         }
 
         let center = NSPoint(x: cursorX + (ringDiameter / 2.0), y: ptH / 2.0)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # <bitbar.title>Antigravity Gemini Usage</bitbar.title>
-# <bitbar.version>2.0</bitbar.version>
+# <bitbar.version>2.1</bitbar.version>
 # <bitbar.author>Gabriel Himmelein</bitbar.author>
 # <bitbar.desc>Shows Antigravity Gemini 5h and 7-day quota usage as circular progress rings paired directly with their reset times in the macOS menu bar.</bitbar.desc>
 # <bitbar.dependencies>python3,agy</bitbar.dependencies>
@@ -44,6 +44,7 @@ ALLOWED_SETTINGS = {
     "SHOW_RESET_TIME": ("clock", "countdown", "off"),
     "TIME_FORMAT": ("24h", "12h"),
     "SHOW_BUCKETS": ("both", "5h", "weekly"),
+    "SHOW_GROUPS": ("gemini", "all", "3p"),
     "FONT_RENDERER": ("auto", "native", "builtin"),
 }
 
@@ -54,6 +55,7 @@ DEFAULTS = {
     "SHOW_RESET_TIME": "clock",
     "TIME_FORMAT": "24h",
     "SHOW_BUCKETS": "both",
+    "SHOW_GROUPS": "gemini",
     "FONT_RENDERER": "auto",
 }
 
@@ -103,6 +105,10 @@ STRINGS = {
         "buckets_both": "5h + 7-Day",
         "buckets_5h": "5h only",
         "buckets_weekly": "7-Day only",
+        "models": "Models",
+        "models_gemini": "Gemini only",
+        "models_all": "Gemini + Claude/GPT",
+        "models_3p": "Claude/GPT only",
         "language": "Language",
         "open_config": "Open Config",
     },
@@ -146,6 +152,10 @@ STRINGS = {
         "buckets_both": "5h + 7 Tage",
         "buckets_5h": "Nur 5h",
         "buckets_weekly": "Nur 7 Tage",
+        "models": "Modelle",
+        "models_gemini": "Nur Gemini",
+        "models_all": "Gemini + Claude/GPT",
+        "models_3p": "Nur Claude/GPT",
         "language": "Sprache",
         "open_config": "Konfiguration öffnen",
     },
@@ -178,6 +188,9 @@ TIME_FORMAT=24h
 
 # Visible Gemini quota buckets: both (default) | 5h | weekly
 SHOW_BUCKETS=both
+
+# Visible model groups in menu bar: gemini (default) | all | 3p
+SHOW_GROUPS=gemini
 
 # Header font renderer: auto (default, uses native macOS SF Pro if compiled) | native | builtin
 FONT_RENDERER=auto
@@ -523,17 +536,53 @@ def _encode_pair(light_buf: bytearray, dark_buf: bytearray, width: int, height: 
     return f"{light_b64},{dark_b64}"
 
 
+def _normalize_pill_items(items: list) -> list[dict]:
+    normalized = []
+    for item in items:
+        if isinstance(item, dict):
+            normalized.append({
+                "frac": float(item.get("frac", 0.0)),
+                "label": str(item.get("label", "")),
+                "prefix": str(item.get("prefix") or ""),
+                "sep": bool(item.get("sep", False)),
+            })
+        elif len(item) >= 4:
+            normalized.append({
+                "frac": float(item[0]),
+                "label": str(item[1]),
+                "prefix": str(item[2] or ""),
+                "sep": bool(item[3]),
+            })
+        else:
+            normalized.append({
+                "frac": float(item[0]),
+                "label": str(item[1]),
+                "prefix": "",
+                "sep": False,
+            })
+    return normalized
+
+
 def _try_native_renderer(
-    items: list[tuple[float, str]],
+    items: list,
     stale_error: bool,
     mono: bool,
 ) -> str | None:
     renderer_bin = NATIVE_RENDERER_PATH
     if not (renderer_bin.is_file() and os.access(str(renderer_bin), os.X_OK)):
         return None
+    norm_items = _normalize_pill_items(items)
+    payload_items = []
+    for item in norm_items:
+        entry = {"frac": item["frac"], "label": item["label"]}
+        if item["prefix"]:
+            entry["prefix"] = item["prefix"]
+        if item["sep"]:
+            entry["sep"] = True
+        payload_items.append(entry)
     payload = json.dumps(
         {
-            "items": [{"frac": float(frac), "label": str(label)} for frac, label in items],
+            "items": payload_items,
             "stale": bool(stale_error),
             "mono": bool(mono),
         }
@@ -561,13 +610,14 @@ def _try_native_renderer(
 
 
 def make_header_pill_image(
-    items: list[tuple[float, str]],
+    items: list,
     stale_error: bool = False,
     mono: bool = False,
     renderer: str = "auto",
 ) -> str:
+    norm_items = _normalize_pill_items(items)
     if renderer != "builtin":
-        native_out = _try_native_renderer(items, stale_error=stale_error, mono=mono)
+        native_out = _try_native_renderer(norm_items, stale_error=stale_error, mono=mono)
         if native_out:
             return native_out
 
@@ -578,19 +628,30 @@ def make_header_pill_image(
     warn_gap = 6
     ring_box = 27
     ring_radius = 11.0
-    ring_half_stroke = 2.2
+    ring_half_stroke = 2.0
     ring_label_gap = 7
+    prefix_gap = 7
     item_gap = 18
+    sep_pad = 14
+    sep_width = 2
+    sep_height = 22
+
+    prefix_light = (0, 0, 0, 148)
+    prefix_dark = (255, 255, 255, 174)
+    sep_light = (0, 0, 0, 56)
+    sep_dark = (255, 255, 255, 72)
 
     width = left_margin
     if stale_error:
         width += _measure_text("!") + warn_gap
-    for idx, (_, label_text) in enumerate(items):
+    for idx, item in enumerate(norm_items):
         if idx > 0:
-            width += item_gap
+            width += (sep_pad * 2 + sep_width) if item["sep"] else item_gap
+        if item["prefix"]:
+            width += _measure_text(item["prefix"]) + prefix_gap
         width += ring_box
-        if label_text:
-            width += ring_label_gap + _measure_text(label_text)
+        if item["label"]:
+            width += ring_label_gap + _measure_text(item["label"])
     width += right_margin
 
     light_buf = bytearray(width * height * 4)
@@ -613,9 +674,33 @@ def make_header_pill_image(
         )
         cursor_x += warn_gap
 
-    for idx, (frac, label_text) in enumerate(items):
+    for idx, item in enumerate(norm_items):
         if idx > 0:
-            cursor_x += item_gap
+            if item["sep"]:
+                cursor_x += sep_pad
+                sep_y0 = (height - sep_height) // 2
+                for sy in range(sep_y0, sep_y0 + sep_height):
+                    for sx in range(cursor_x, cursor_x + sep_width):
+                        _blend_onto_buf(light_buf, width, height, sx, sy, sep_light, 1.0)
+                        _blend_onto_buf(dark_buf, width, height, sx, sy, sep_dark, 1.0)
+                cursor_x += sep_width + sep_pad
+            else:
+                cursor_x += item_gap
+
+        if item["prefix"]:
+            cursor_x = _draw_text(
+                light_buf,
+                dark_buf,
+                width,
+                height,
+                cursor_x,
+                cy,
+                item["prefix"],
+                light_color=prefix_light,
+                dark_color=prefix_dark,
+            )
+            cursor_x += prefix_gap
+
         _draw_ring(
             light_buf,
             dark_buf,
@@ -625,11 +710,11 @@ def make_header_pill_image(
             cy,
             ring_radius,
             ring_half_stroke,
-            frac,
+            item["frac"],
             mono=mono,
         )
         cursor_x += ring_box
-        if label_text:
+        if item["label"]:
             cursor_x += ring_label_gap
             cursor_x = _draw_text(
                 light_buf,
@@ -638,7 +723,7 @@ def make_header_pill_image(
                 height,
                 cursor_x,
                 cy,
-                label_text,
+                item["label"],
             )
 
     return _encode_pair(light_buf, dark_buf, width, height)
@@ -956,13 +1041,32 @@ def find_gemini_group(groups: list[dict]) -> dict | None:
     return groups[0] if groups else None
 
 
-def find_bucket(group: dict, window: str, fallback_id: str) -> dict | None:
+def find_third_party_group(groups: list[dict], exclude: dict | None = None) -> dict | None:
+    for group in groups:
+        if group is exclude:
+            continue
+        name = str(group.get("name", "")).lower()
+        if "claude" in name or "gpt" in name:
+            return group
+    for group in groups:
+        if group is exclude:
+            continue
+        buckets = group.get("buckets") or []
+        for bucket in buckets:
+            bid = str(bucket.get("id", "")).lower()
+            if bid.startswith("3p-"):
+                return group
+    return None
+
+
+def find_bucket(group: dict, window: str, fallback_suffix: str) -> dict | None:
     buckets = group.get("buckets") or []
     for bucket in buckets:
         if str(bucket.get("window", "")).lower() == window:
             return bucket
     for bucket in buckets:
-        if str(bucket.get("id", "")).lower() == fallback_id:
+        bid = str(bucket.get("id", "")).lower()
+        if bid.endswith(fallback_suffix):
             return bucket
     return None
 
@@ -1017,6 +1121,10 @@ def _build_settings_submenu(prefs: dict, strings: dict) -> list[str]:
         option_line(strings["buckets_both"], "SHOW_BUCKETS", "both"),
         option_line(strings["buckets_5h"], "SHOW_BUCKETS", "5h"),
         option_line(strings["buckets_weekly"], "SHOW_BUCKETS", "weekly"),
+        f"-- {strings['models']}",
+        option_line(strings["models_gemini"], "SHOW_GROUPS", "gemini"),
+        option_line(strings["models_all"], "SHOW_GROUPS", "all"),
+        option_line(strings["models_3p"], "SHOW_GROUPS", "3p"),
         f"-- {strings['language']}",
         option_line("English", "LANGUAGE", "en"),
         option_line("Deutsch", "LANGUAGE", "de"),
@@ -1050,12 +1158,14 @@ def render_usage(
     is_mono = effective_prefs["COLOR_MODE"] == "mono"
     display_mode = effective_prefs["DISPLAY_MODE"]
     show_buckets = effective_prefs["SHOW_BUCKETS"]
+    show_groups = effective_prefs["SHOW_GROUPS"]
     time_format = effective_prefs["TIME_FORMAT"]
     renderer = effective_prefs["FONT_RENDERER"]
 
     groups = extract_groups(payload) or []
     gemini = find_gemini_group(groups)
-    if not gemini:
+    third_party = find_third_party_group(groups, exclude=gemini)
+    if not gemini and not third_party:
         return [
             "Usage ? | color=#FF9F0A",
             "---",
@@ -1063,31 +1173,57 @@ def render_usage(
             f"{strings['refresh']} | refresh=true",
         ]
 
-    b5 = find_bucket(gemini, "5h", "gemini-5h")
-    b7 = find_bucket(gemini, "weekly", "gemini-weekly")
+    selected_groups = []
+    if show_groups == "all":
+        if gemini is not None:
+            selected_groups.append(("G", gemini))
+        if third_party is not None:
+            selected_groups.append(("C", third_party))
+    elif show_groups == "3p":
+        if third_party is not None:
+            selected_groups.append(("C", third_party))
+        elif gemini is not None:
+            selected_groups.append(("G", gemini))
+    else:
+        if gemini is not None:
+            selected_groups.append(("G", gemini))
 
-    active_buckets = []
-    if show_buckets in ("both", "5h") and b5 is not None:
-        active_buckets.append(("5h", False, b5))
-    if show_buckets in ("both", "weekly") and b7 is not None:
-        active_buckets.append(("7d", True, b7))
+    multi_group = len(selected_groups) > 1
+    grouped_buckets = []
+    for prefix, grp in selected_groups:
+        b5 = find_bucket(grp, "5h", "-5h")
+        b7 = find_bucket(grp, "weekly", "-weekly")
+        grp_items = []
+        if show_buckets in ("both", "5h") and b5 is not None:
+            grp_items.append(("5h", False, b5))
+        if show_buckets in ("both", "weekly") and b7 is not None:
+            grp_items.append(("7d", True, b7))
+        if grp_items:
+            grouped_buckets.append((prefix, grp_items))
 
-    if not active_buckets:
+    if not grouped_buckets:
         lines = ["Usage ? | color=#FF9F0A", "---"]
     elif display_mode == "percent":
-        text_parts = []
+        group_texts = []
         pcts = []
-        for short_name, is_weekly, bucket in active_buckets:
-            frac = frac_from_bucket(bucket)
-            pct = max(0, min(100, round(frac * 100.0)))
-            pcts.append(pct)
-            dt = parse_reset_time(bucket.get("reset_time"))
-            r_label = format_reset_label(dt, now, is_weekly, effective_prefs, strings)
-            if r_label:
-                text_parts.append(f"{short_name} {pct}% ({r_label})")
+        for prefix, grp_items in grouped_buckets:
+            text_parts = []
+            for short_name, is_weekly, bucket in grp_items:
+                frac = frac_from_bucket(bucket)
+                pct = max(0, min(100, round(frac * 100.0)))
+                pcts.append(pct)
+                dt = parse_reset_time(bucket.get("reset_time"))
+                r_label = format_reset_label(dt, now, is_weekly, effective_prefs, strings)
+                if r_label:
+                    text_parts.append(f"{short_name} {pct}% ({r_label})")
+                else:
+                    text_parts.append(f"{short_name} {pct}%")
+            joined = " · ".join(text_parts)
+            if multi_group:
+                group_texts.append(f"{prefix}: {joined}")
             else:
-                text_parts.append(f"{short_name} {pct}%")
-        header_text = " · ".join(text_parts)
+                group_texts.append(joined)
+        header_text = "  │  ".join(group_texts)
         if stale_error:
             header_text = f"! {header_text}"
         attrs = ["size=13"]
@@ -1100,16 +1236,22 @@ def render_usage(
         lines = [f"{header_text} | {' '.join(attrs)}", "---"]
     else:
         pill_items = []
-        for _, is_weekly, bucket in active_buckets:
-            frac = frac_from_bucket(bucket)
-            pct = max(0, min(100, round(frac * 100.0)))
-            dt = parse_reset_time(bucket.get("reset_time"))
-            r_label = format_reset_label(dt, now, is_weekly, effective_prefs, strings)
-            if display_mode == "both":
-                label = f"{pct}% ({r_label})" if r_label else f"{pct}%"
-            else:
-                label = r_label
-            pill_items.append((frac, label))
+        for g_idx, (prefix, grp_items) in enumerate(grouped_buckets):
+            for b_idx, (_, is_weekly, bucket) in enumerate(grp_items):
+                frac = frac_from_bucket(bucket)
+                pct = max(0, min(100, round(frac * 100.0)))
+                dt = parse_reset_time(bucket.get("reset_time"))
+                r_label = format_reset_label(dt, now, is_weekly, effective_prefs, strings)
+                if display_mode == "both":
+                    label = f"{pct}% ({r_label})" if r_label else f"{pct}%"
+                else:
+                    label = r_label
+                pill_items.append({
+                    "frac": frac,
+                    "label": label,
+                    "prefix": prefix if (multi_group and b_idx == 0) else "",
+                    "sep": (g_idx > 0 and b_idx == 0),
+                })
         image_param = make_header_pill_image(
             pill_items,
             stale_error=bool(stale_error),

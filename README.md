@@ -7,7 +7,7 @@ Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** direct
 ## Why this plugin?
 
 - **Reset times always visible:** Each ring sits right beside its own reset time (`◯ 21:18   ◯ Tue 12:50`) — no popover required.
-- **Native macOS SF Pro font:** During installation, a tiny optional AppKit helper (`render-pill.swift`) is compiled locally with `swiftc` using `NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)` so digits match the macOS clock. If `swiftc` isn't available, it falls back seamlessly to a built-in `@2x` Retina glyph renderer.
+- **Native macOS SF Pro font:** During installation, a tiny optional AppKit helper (`render-pill.swift`) is compiled locally with `swiftc` using `NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)` (with font-smoothing disabled on transparent bitmaps) so digits match the macOS date and clock weight. If `swiftc` isn't available, it falls back seamlessly to a built-in `@2x` Retina glyph renderer.
 - **Remote SSH out of the box:** Works with a local `agy` CLI on macOS *or* queries a remote Linux VM over SSH (`--ssh-host`).
 - **Transparent & zero dependencies:** Pure Python 3 standard library (compatible with macOS `/usr/bin/python3` 3.9+), calling only the official `agy -p "/usage" --output-format json` command. No third-party apps, no background daemons, no scraping.
 - **1-click Settings submenu:** Customize style, layout, reset format, clock format, visible buckets, and language directly from the menu bar dropdown with instant cache-backed re-rendering.
@@ -42,6 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usa
 | `--reset <val>` | `clock` \| `countdown` \| `off` | `clock` | End time, countdown, or hidden |
 | `--time <val>` | `24h` \| `12h` | `24h` | 24-hour or 12-hour clock format |
 | `--buckets <val>` | `both` \| `5h` \| `weekly` | `both` | Show both limits, 5h only, or 7-day only |
+| `--models <val>` | `gemini` \| `all` \| `3p` | `gemini` | Show Gemini only, Gemini + Claude/GPT, or Claude/GPT only |
 | `--interval <val>` | e.g. `30s`, `1m`, `2m`, `5m` | `2m` | SwiftBar refresh interval |
 
 ## Settings Submenu
@@ -53,6 +54,7 @@ Click the menu bar item and open **Settings** to change any option with one clic
 - **Reset Label:** End Time · Countdown · Hidden
 - **Time Format:** 24-hour · 12-hour
 - **Buckets:** 5h + 7-Day · 5h only · 7-Day only
+- **Models:** Gemini only · Gemini + Claude/GPT · Claude/GPT only
 - **Language:** English · Deutsch
 - **Open Config:** Opens `~/.config/antigravity-menubar.conf` in your text editor
 
@@ -74,6 +76,7 @@ DISPLAY_MODE=ring
 SHOW_RESET_TIME=clock
 TIME_FORMAT=24h
 SHOW_BUCKETS=both
+SHOW_GROUPS=gemini
 FONT_RENDERER=auto
 ```
 
