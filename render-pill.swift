@@ -16,7 +16,7 @@ struct PillRequest: Decodable {
 }
 
 private func resolveFont(_ preset: String?) -> (font: NSFont, smooth: Bool) {
-    switch preset ?? "menubar" {
+    switch preset ?? "sf-medium-13" {
     case "menubar":
         return (NSFont.menuBarFont(ofSize: 0), false)
     case "menubar-13":
@@ -47,7 +47,7 @@ private func resolveFont(_ preset: String?) -> (font: NSFont, smooth: Bool) {
             ?? NSFont.systemFont(ofSize: 13.0, weight: .regular)
         return (hn, false)
     default:
-        return (NSFont.menuBarFont(ofSize: 0), false)
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .medium), false)
     }
 }
 
