@@ -10,6 +10,7 @@ SHOW_RESET_TIME=""
 TIME_FORMAT=""
 SHOW_BUCKETS=""
 SHOW_GROUPS=""
+FONT_PRESET=""
 INTERVAL="2m"
 
 while [[ $# -gt 0 ]]; do
@@ -86,6 +87,14 @@ while [[ $# -gt 0 ]]; do
       SHOW_GROUPS="$2"
       shift 2
       ;;
+    --font)
+      if [[ $# -lt 2 || ! "${2:-}" =~ ^(menubar|menubar-13|sf-regular-13|sf-regular-13-smooth|sf-regular-14|sf-medium-13|sf-medium-13\.5|sf-medium-14|sf-semibold-13|sf-rounded-13|helvetica-13)$ ]]; then
+        echo "Error: --font must be a valid preset (menubar, menubar-13, sf-regular-13, sf-regular-13-smooth, sf-regular-14, sf-medium-13, sf-medium-13.5, sf-medium-14, sf-semibold-13, sf-rounded-13, helvetica-13)." >&2
+        exit 1
+      fi
+      FONT_PRESET="$2"
+      shift 2
+      ;;
     --interval)
       if [[ $# -lt 2 || ! "${2:-}" =~ ^[0-9]+[smhd]$ ]]; then
         echo "Error: --interval must match SwiftBar format (e.g. 30s, 1m, 2m, 5m)." >&2
@@ -108,6 +117,7 @@ Options:
   --time <24h|12h>               Clock format (default: 24h)
   --buckets <both|5h|weekly>     Visible quota buckets (default: both)
   --models <gemini|all|3p>       Visible model groups (default: gemini)
+  --font <preset>                Native macOS font preset (default: menubar)
   --interval <30s|1m|2m|5m>      SwiftBar refresh interval (default: 2m)
   -h, --help                     Show this help
 EOF
@@ -223,6 +233,7 @@ fi
 [[ -n "$TIME_FORMAT" ]] && upsert_config "TIME_FORMAT" "$TIME_FORMAT"
 [[ -n "$SHOW_BUCKETS" ]] && upsert_config "SHOW_BUCKETS" "$SHOW_BUCKETS"
 [[ -n "$SHOW_GROUPS" ]] && upsert_config "SHOW_GROUPS" "$SHOW_GROUPS"
+[[ -n "$FONT_PRESET" ]] && upsert_config "FONT_PRESET" "$FONT_PRESET"
 
 mkdir -p "$SUPPORT_DIR"
 cat <<'SWIFT_EOF' > "$SWIFT_SRC"
@@ -240,13 +251,50 @@ struct PillRequest: Decodable {
     let items: [PillItem]
     let stale: Bool
     let mono: Bool
+    let font: String?
+}
+
+private func resolveFont(_ preset: String?) -> (font: NSFont, smooth: Bool) {
+    switch preset ?? "menubar" {
+    case "menubar":
+        return (NSFont.menuBarFont(ofSize: 0), false)
+    case "menubar-13":
+        return (NSFont.menuBarFont(ofSize: 13.0), false)
+    case "sf-regular-13":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .regular), false)
+    case "sf-regular-13-smooth":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .regular), true)
+    case "sf-regular-14":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 14.0, weight: .regular), false)
+    case "sf-medium-13":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .medium), false)
+    case "sf-medium-13.5":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .medium), false)
+    case "sf-medium-14":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 14.0, weight: .medium), false)
+    case "sf-semibold-13":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .semibold), false)
+    case "sf-rounded-13":
+        let base = NSFont.systemFont(ofSize: 13.0, weight: .medium)
+        if let desc = base.fontDescriptor.withDesign(.rounded),
+           let rounded = NSFont(descriptor: desc, size: 13.0) {
+            return (rounded, false)
+        }
+        return (base, false)
+    case "helvetica-13":
+        let hn = NSFont(name: "HelveticaNeue", size: 13.0)
+            ?? NSFont.systemFont(ofSize: 13.0, weight: .regular)
+        return (hn, false)
+    default:
+        return (NSFont.menuBarFont(ofSize: 0), false)
+    }
 }
 
 private func ringColor(pct: Int, dark: Bool, mono: Bool) -> NSColor {
     if mono {
         return dark
-            ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.94)
-            : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.88)
+            ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+            : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
     }
     if pct <= 15 {
         return dark
@@ -265,7 +313,7 @@ private func ringColor(pct: Int, dark: Bool, mono: Bool) -> NSColor {
 
 private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     let scale: CGFloat = 2.0
-    let ptH: CGFloat = 18.0
+    let ptH: CGFloat = 20.0
     let leftMargin: CGFloat = 1.0
     let rightMargin: CGFloat = 1.0
     let ringDiameter: CGFloat = 13.0
@@ -279,19 +327,30 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     let sepHeight: CGFloat = 11.0
     let warnGap: CGFloat = 3.0
 
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .regular)
-    let textColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.95)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.88)
-    let prefixColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.68)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.58)
-    let sepColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.22)
-    let trackColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.19)
+    let (font, smooth) = resolveFont(request.font)
+    let isTemplate = request.mono && !dark
+
+    let textColor: NSColor
+    let prefixColor: NSColor
+    let sepColor: NSColor
+    let trackColor: NSColor
+    if isTemplate {
+        textColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
+        prefixColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.65)
+        sepColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.25)
+        trackColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.28)
+    } else if dark {
+        textColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+        prefixColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.68)
+        sepColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
+        trackColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24)
+    } else {
+        textColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.88)
+        prefixColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.58)
+        sepColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.22)
+        trackColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.19)
+    }
+
     let warnColor: NSColor
     if request.mono {
         warnColor = textColor
@@ -373,8 +432,8 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     NSGraphicsContext.current = ctx
     defer { NSGraphicsContext.restoreGraphicsState() }
 
-    ctx.cgContext.setAllowsFontSmoothing(false)
-    ctx.cgContext.setShouldSmoothFonts(false)
+    ctx.cgContext.setAllowsFontSmoothing(smooth)
+    ctx.cgContext.setShouldSmoothFonts(smooth)
     ctx.imageInterpolation = .high
     ctx.shouldAntialias = true
 
@@ -498,7 +557,7 @@ shopt -u nullglob
 cat <<'EOF' > "$PLUGIN_FILE"
 #!/usr/bin/env python3
 # <bitbar.title>Antigravity Gemini Usage</bitbar.title>
-# <bitbar.version>2.1</bitbar.version>
+# <bitbar.version>2.2</bitbar.version>
 # <bitbar.author>Gabriel Himmelein</bitbar.author>
 # <bitbar.desc>Shows Antigravity Gemini 5h and 7-day quota usage as circular progress rings paired directly with their reset times in the macOS menu bar.</bitbar.desc>
 # <bitbar.dependencies>python3,agy</bitbar.dependencies>
@@ -535,6 +594,20 @@ TRACK_LIGHT = (0, 0, 0, 48)
 TEXT_DARK = (255, 255, 255, 242)
 TEXT_LIGHT = (0, 0, 0, 232)
 
+FONT_PRESETS = (
+    ("menubar", "macOS Menu Bar (System)"),
+    ("menubar-13", "macOS Menu Bar 13pt"),
+    ("sf-regular-13", "SF Pro Regular 13pt"),
+    ("sf-regular-13-smooth", "SF Pro Regular 13pt (smooth)"),
+    ("sf-regular-14", "SF Pro Regular 14pt"),
+    ("sf-medium-13", "SF Pro Medium 13pt"),
+    ("sf-medium-13.5", "SF Pro Medium 13.5pt"),
+    ("sf-medium-14", "SF Pro Medium 14pt"),
+    ("sf-semibold-13", "SF Pro Semibold 13pt"),
+    ("sf-rounded-13", "SF Pro Rounded 13pt"),
+    ("helvetica-13", "Helvetica Neue 13pt"),
+)
+
 ALLOWED_SETTINGS = {
     "LANGUAGE": ("en", "de"),
     "COLOR_MODE": ("color", "mono"),
@@ -544,6 +617,7 @@ ALLOWED_SETTINGS = {
     "SHOW_BUCKETS": ("both", "5h", "weekly"),
     "SHOW_GROUPS": ("gemini", "all", "3p"),
     "FONT_RENDERER": ("auto", "native", "builtin"),
+    "FONT_PRESET": tuple(k for k, _ in FONT_PRESETS),
 }
 
 DEFAULTS = {
@@ -555,6 +629,7 @@ DEFAULTS = {
     "SHOW_BUCKETS": "both",
     "SHOW_GROUPS": "gemini",
     "FONT_RENDERER": "auto",
+    "FONT_PRESET": "menubar",
 }
 
 MONTHS_EN = [
@@ -607,6 +682,7 @@ STRINGS = {
         "models_gemini": "Gemini only",
         "models_all": "Gemini + Claude/GPT",
         "models_3p": "Claude/GPT only",
+        "font": "Font",
         "language": "Language",
         "open_config": "Open Config",
     },
@@ -654,6 +730,7 @@ STRINGS = {
         "models_gemini": "Nur Gemini",
         "models_all": "Gemini + Claude/GPT",
         "models_3p": "Nur Claude/GPT",
+        "font": "Schriftart",
         "language": "Sprache",
         "open_config": "Konfiguration öffnen",
     },
@@ -692,6 +769,9 @@ SHOW_GROUPS=gemini
 
 # Header font renderer: auto (default, uses native macOS SF Pro if compiled) | native | builtin
 FONT_RENDERER=auto
+
+# Native macOS font preset (used when render-pill is compiled)
+FONT_PRESET=menubar
 """
 
 # Fallback @2x Retina glyph atlas (Liberation Sans Regular 25px) generated by scripts/build-glyph-atlas.mjs
@@ -866,7 +946,7 @@ def get_prefs(cfg: dict) -> dict:
 
 def ring_color(pct: int, dark: bool, mono: bool = False) -> tuple[int, int, int, int]:
     if mono:
-        return (255, 255, 255, 238) if dark else (0, 0, 0, 224)
+        return (255, 255, 255, 255) if dark else (0, 0, 0, 255)
     if pct <= 15:
         return (255, 85, 74, 255) if dark else (217, 48, 37, 255)
     if pct <= 35:
@@ -1065,6 +1145,7 @@ def _try_native_renderer(
     items: list,
     stale_error: bool,
     mono: bool,
+    font_preset: str = "menubar",
 ) -> str | None:
     renderer_bin = NATIVE_RENDERER_PATH
     if not (renderer_bin.is_file() and os.access(str(renderer_bin), os.X_OK)):
@@ -1083,6 +1164,7 @@ def _try_native_renderer(
             "items": payload_items,
             "stale": bool(stale_error),
             "mono": bool(mono),
+            "font": str(font_preset or "menubar"),
         }
     )
     try:
@@ -1112,10 +1194,13 @@ def make_header_pill_image(
     stale_error: bool = False,
     mono: bool = False,
     renderer: str = "auto",
+    font_preset: str = "menubar",
 ) -> str:
     norm_items = _normalize_pill_items(items)
     if renderer != "builtin":
-        native_out = _try_native_renderer(norm_items, stale_error=stale_error, mono=mono)
+        native_out = _try_native_renderer(
+            norm_items, stale_error=stale_error, mono=mono, font_preset=font_preset
+        )
         if native_out:
             return native_out
 
@@ -1134,10 +1219,20 @@ def make_header_pill_image(
     sep_width = 2
     sep_height = 22
 
-    prefix_light = (0, 0, 0, 148)
-    prefix_dark = (255, 255, 255, 174)
-    sep_light = (0, 0, 0, 56)
-    sep_dark = (255, 255, 255, 72)
+    if mono:
+        lbl_light = (0, 0, 0, 255)
+        lbl_dark = (255, 255, 255, 255)
+        prefix_light = (0, 0, 0, 166)
+        prefix_dark = (255, 255, 255, 174)
+        sep_light = (0, 0, 0, 64)
+        sep_dark = (255, 255, 255, 72)
+    else:
+        lbl_light = TEXT_LIGHT
+        lbl_dark = TEXT_DARK
+        prefix_light = (0, 0, 0, 148)
+        prefix_dark = (255, 255, 255, 174)
+        sep_light = (0, 0, 0, 56)
+        sep_dark = (255, 255, 255, 72)
 
     width = left_margin
     if stale_error:
@@ -1157,8 +1252,8 @@ def make_header_pill_image(
 
     cursor_x = left_margin
     if stale_error:
-        warn_light = TEXT_LIGHT if mono else (227, 116, 0, 255)
-        warn_dark = TEXT_DARK if mono else (251, 188, 4, 255)
+        warn_light = lbl_light if mono else (227, 116, 0, 255)
+        warn_dark = lbl_dark if mono else (251, 188, 4, 255)
         cursor_x = _draw_text(
             light_buf,
             dark_buf,
@@ -1222,6 +1317,8 @@ def make_header_pill_image(
                 cursor_x,
                 cy,
                 item["label"],
+                light_color=lbl_light,
+                dark_color=lbl_dark,
             )
 
     return _encode_pair(light_buf, dark_buf, width, height)
@@ -1623,6 +1720,11 @@ def _build_settings_submenu(prefs: dict, strings: dict) -> list[str]:
         option_line(strings["models_gemini"], "SHOW_GROUPS", "gemini"),
         option_line(strings["models_all"], "SHOW_GROUPS", "all"),
         option_line(strings["models_3p"], "SHOW_GROUPS", "3p"),
+        f"-- {strings['font']}",
+    ] + [
+        option_line(label, "FONT_PRESET", preset_key)
+        for preset_key, label in FONT_PRESETS
+    ] + [
         f"-- {strings['language']}",
         option_line("English", "LANGUAGE", "en"),
         option_line("Deutsch", "LANGUAGE", "de"),
@@ -1659,6 +1761,7 @@ def render_usage(
     show_groups = effective_prefs["SHOW_GROUPS"]
     time_format = effective_prefs["TIME_FORMAT"]
     renderer = effective_prefs["FONT_RENDERER"]
+    font_preset = effective_prefs["FONT_PRESET"]
 
     groups = extract_groups(payload) or []
     gemini = find_gemini_group(groups)
@@ -1755,8 +1858,13 @@ def render_usage(
             stale_error=bool(stale_error),
             mono=is_mono,
             renderer=renderer,
+            font_preset=font_preset,
         )
-        lines = [f" | image={image_param}", "---"]
+        if is_mono:
+            tpl_b64 = image_param.split(",", 1)[0]
+            lines = [f" | templateImage={tpl_b64}", "---"]
+        else:
+            lines = [f" | image={image_param}", "---"]
 
     for idx, group in enumerate(groups):
         if idx > 0:
@@ -1888,7 +1996,7 @@ EOF
 chmod +x "$PLUGIN_FILE"
 
 echo "Testing usage fetch (may take ~10 seconds)..."
-"$PLUGIN_FILE" | sed 's/image=[^ ]*/image=<ok>/g' | head -n 6 || true
+"$PLUGIN_FILE" | sed -E 's/(templateImage|image)=[^ ]*/\1=<ok>/g' | head -n 6 || true
 echo ""
 
 defaults write com.ameba.SwiftBar PluginDirectory "$PLUGIN_DIR"

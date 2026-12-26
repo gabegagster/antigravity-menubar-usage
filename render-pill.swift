@@ -12,13 +12,50 @@ struct PillRequest: Decodable {
     let items: [PillItem]
     let stale: Bool
     let mono: Bool
+    let font: String?
+}
+
+private func resolveFont(_ preset: String?) -> (font: NSFont, smooth: Bool) {
+    switch preset ?? "menubar" {
+    case "menubar":
+        return (NSFont.menuBarFont(ofSize: 0), false)
+    case "menubar-13":
+        return (NSFont.menuBarFont(ofSize: 13.0), false)
+    case "sf-regular-13":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .regular), false)
+    case "sf-regular-13-smooth":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .regular), true)
+    case "sf-regular-14":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 14.0, weight: .regular), false)
+    case "sf-medium-13":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .medium), false)
+    case "sf-medium-13.5":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .medium), false)
+    case "sf-medium-14":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 14.0, weight: .medium), false)
+    case "sf-semibold-13":
+        return (NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .semibold), false)
+    case "sf-rounded-13":
+        let base = NSFont.systemFont(ofSize: 13.0, weight: .medium)
+        if let desc = base.fontDescriptor.withDesign(.rounded),
+           let rounded = NSFont(descriptor: desc, size: 13.0) {
+            return (rounded, false)
+        }
+        return (base, false)
+    case "helvetica-13":
+        let hn = NSFont(name: "HelveticaNeue", size: 13.0)
+            ?? NSFont.systemFont(ofSize: 13.0, weight: .regular)
+        return (hn, false)
+    default:
+        return (NSFont.menuBarFont(ofSize: 0), false)
+    }
 }
 
 private func ringColor(pct: Int, dark: Bool, mono: Bool) -> NSColor {
     if mono {
         return dark
-            ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.94)
-            : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.88)
+            ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+            : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
     }
     if pct <= 15 {
         return dark
@@ -37,7 +74,7 @@ private func ringColor(pct: Int, dark: Bool, mono: Bool) -> NSColor {
 
 private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     let scale: CGFloat = 2.0
-    let ptH: CGFloat = 18.0
+    let ptH: CGFloat = 20.0
     let leftMargin: CGFloat = 1.0
     let rightMargin: CGFloat = 1.0
     let ringDiameter: CGFloat = 13.0
@@ -51,19 +88,30 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     let sepHeight: CGFloat = 11.0
     let warnGap: CGFloat = 3.0
 
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .regular)
-    let textColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.95)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.88)
-    let prefixColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.68)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.58)
-    let sepColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.22)
-    let trackColor = dark
-        ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24)
-        : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.19)
+    let (font, smooth) = resolveFont(request.font)
+    let isTemplate = request.mono && !dark
+
+    let textColor: NSColor
+    let prefixColor: NSColor
+    let sepColor: NSColor
+    let trackColor: NSColor
+    if isTemplate {
+        textColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
+        prefixColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.65)
+        sepColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.25)
+        trackColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.28)
+    } else if dark {
+        textColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+        prefixColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.68)
+        sepColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
+        trackColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24)
+    } else {
+        textColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.88)
+        prefixColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.58)
+        sepColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.22)
+        trackColor = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.19)
+    }
+
     let warnColor: NSColor
     if request.mono {
         warnColor = textColor
@@ -145,8 +193,8 @@ private func renderPNG(request: PillRequest, dark: Bool) -> Data? {
     NSGraphicsContext.current = ctx
     defer { NSGraphicsContext.restoreGraphicsState() }
 
-    ctx.cgContext.setAllowsFontSmoothing(false)
-    ctx.cgContext.setShouldSmoothFonts(false)
+    ctx.cgContext.setAllowsFontSmoothing(smooth)
+    ctx.cgContext.setShouldSmoothFonts(smooth)
     ctx.imageInterpolation = .high
     ctx.shouldAntialias = true
 
