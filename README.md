@@ -1,12 +1,12 @@
 # Antigravity Menubar Usage (SwiftBar)
 
-Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** directly in the **macOS menu bar** — each circular progress ring paired directly with its own reset end time, with no hovering or clicking required.
+Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** directly in the **macOS menu bar** – each circular progress ring paired directly with its own reset end time, with no hovering or clicking required.
 
 ![Antigravity Menubar Usage Preview](assets/preview.png)
 
 ## Why this plugin?
 
-- **Reset times always visible:** Each ring sits right beside its own reset time (`◯ 21:18   ◯ Tue 12:50`) — no popover required.
+- **Reset times always visible:** Each ring sits right beside its own reset time (`◯ 21:18   ◯ Tue 12:50`) – no popover required.
 - **Native macOS SF Pro font:** During installation, a tiny optional AppKit helper (`render-pill.swift`) is compiled locally with `swiftc` using `NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)` (with font-smoothing disabled on transparent bitmaps) so digits match the macOS date and clock weight. If `swiftc` isn't available, it falls back seamlessly to a built-in `@2x` Retina glyph renderer.
 - **Remote SSH out of the box:** Works with a local `agy` CLI on macOS *or* queries a remote Linux VM over SSH (`--ssh-host`).
 - **Transparent & zero dependencies:** Pure Python 3 standard library (compatible with macOS `/usr/bin/python3` 3.9+), calling only the official `agy -p "/usage" --output-format json` command. No third-party apps, no background daemons, no scraping.
@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usa
 | --- | --- | --- | --- |
 | `--ssh-host <host>` | SSH alias / host | *(local)* | Fetch quota over SSH instead of local `agy` |
 | `--agy-bin <path>` | File path | *(auto)* | Use a specific local `agy` binary (skips installer) |
-| `--color` / `--mono` | — | `--color` | Colored (green/amber/red) or monochrome rings |
+| `--color` / `--mono` | – | `--color` | Colored (green/amber/red) or monochrome rings |
 | `--lang <val>` | `en` \| `de` | `en` | UI language (English or German) |
 | `--display <val>` | `ring` \| `both` \| `percent` | `ring` | Ring + label, Ring + `%` + label, or text only |
 | `--reset <val>` | `clock` \| `countdown` \| `off` | `clock` | End time, countdown, or hidden |
@@ -97,4 +97,4 @@ node scripts/build-glyph-atlas.mjs
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT – see [LICENSE](LICENSE).
