@@ -5,7 +5,7 @@ import zlib from 'zlib';
 const require = createRequire(import.meta.url);
 const { chromium } = require('/home/mein-mac/.local/share/visual-verify/node_modules/playwright-core');
 
-const CHARS = '0123456789:MoDiFrSa–-·.! 5h7d%';
+const CHARS = '0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz–-·.()!% ';
 const FONT = '400 25px "Liberation Sans", sans-serif';
 
 async function main() {

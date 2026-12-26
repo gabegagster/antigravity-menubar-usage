@@ -1,28 +1,25 @@
 # Antigravity Menubar Usage (SwiftBar)
 
-Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** directly in the **macOS menu bar** — each circular progress ring paired right next to its own reset end time, with no hovering or clicking required.
+Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** directly in the **macOS menu bar** — each circular progress ring paired directly with its own reset end time, with no hovering or clicking required.
 
-```text
-[Ring 5h] 21:18   [Ring 7d] Di 12:50
-```
+![Antigravity Menubar Usage Preview](assets/preview.png)
 
-## Features
+## Why this plugin?
 
-- **Inline ring + reset time:** Each `@2x` Retina progress ring sits directly beside its reset time (auto-adapting to macOS Light and Dark Mode).
-- **Color or monochrome mode:** Switch between colored rings (green / amber / red, matching the Antigravity App) and monochrome white/black rings with one click right inside the dropdown — or via `COLOR_MODE=mono`.
-- **Full dropdown details:** Shows exact remaining percentages, reset dates, live countdowns, and matching mini-rings for both Gemini and third-party model groups.
-- **Zero external dependencies:** Pure Python 3 standard library (compatible with macOS's built-in Python 3.9 in `/usr/bin/python3`).
-- **Local or SSH:** Works with a local `agy` CLI installation on your Mac or fetches usage from a remote Linux host via SSH (`--ssh-host`).
-- **Resilient caching:** Falls back gracefully to the last cached response with a `!` warning indicator on transient errors.
+- **Reset times always visible:** Each ring sits right beside its own reset time (`◯ 21:18   ◯ Tue 12:50`) — no popover required.
+- **Native macOS SF Pro font:** During installation, a tiny optional AppKit helper (`render-pill.swift`) is compiled locally with `swiftc` using `NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)` so digits match the macOS clock. If `swiftc` isn't available, it falls back seamlessly to a built-in `@2x` Retina glyph renderer.
+- **Remote SSH out of the box:** Works with a local `agy` CLI on macOS *or* queries a remote Linux VM over SSH (`--ssh-host`).
+- **Transparent & zero dependencies:** Pure Python 3 standard library (compatible with macOS `/usr/bin/python3` 3.9+), calling only the official `agy -p "/usage" --output-format json` command. No third-party apps, no background daemons, no scraping.
+- **1-click Settings submenu:** Customize style, layout, reset format, clock format, visible buckets, and language directly from the menu bar dropdown with instant cache-backed re-rendering.
 
-## Installation (macOS)
+## Quick Install (macOS)
 
 Requires [SwiftBar](https://github.com/swiftbar/SwiftBar) (installed automatically via Homebrew if missing).
 
 ### Option A: Local `agy` CLI on macOS
 
 ```bash
-bash install-macos.sh
+curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usage/main/install-macos.sh | bash
 ```
 
 ### Option B: Remote `agy` over SSH
@@ -30,36 +27,66 @@ bash install-macos.sh
 If `agy` is authenticated on a remote host (key-based SSH login without password prompt):
 
 ```bash
-bash install-macos.sh --ssh-host <ssh-host>
+curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usage/main/install-macos.sh | bash -s -- --ssh-host <ssh-host>
 ```
 
-### Optional flags
+### Installer Flags
 
-- `--agy-bin <path>` — Use a specific local `agy` binary (skips installer).
-- `--mono` — Start with monochrome (colorless) rings.
-- `--color` — Start with colored rings (default).
+| Flag | Values | Default | Description |
+| --- | --- | --- | --- |
+| `--ssh-host <host>` | SSH alias / host | *(local)* | Fetch quota over SSH instead of local `agy` |
+| `--agy-bin <path>` | File path | *(auto)* | Use a specific local `agy` binary (skips installer) |
+| `--color` / `--mono` | — | `--color` | Colored (green/amber/red) or monochrome rings |
+| `--lang <val>` | `en` \| `de` | `en` | UI language (English or German) |
+| `--display <val>` | `ring` \| `both` \| `percent` | `ring` | Ring + label, Ring + `%` + label, or text only |
+| `--reset <val>` | `clock` \| `countdown` \| `off` | `clock` | End time, countdown, or hidden |
+| `--time <val>` | `24h` \| `12h` | `24h` | 24-hour or 12-hour clock format |
+| `--buckets <val>` | `both` \| `5h` \| `weekly` | `both` | Show both limits, 5h only, or 7-day only |
+| `--interval <val>` | e.g. `30s`, `1m`, `2m`, `5m` | `2m` | SwiftBar refresh interval |
 
-## Configuration
+## Settings Submenu
 
-Settings are stored in `~/.config/antigravity-menubar.conf`:
+Click the menu bar item and open **Settings** to change any option with one click (switches immediately using the local cache):
+
+- **Style:** Color · Monochrome
+- **Display:** Ring · Ring + `%` · Text only
+- **Reset Label:** End Time · Countdown · Hidden
+- **Time Format:** 24-hour · 12-hour
+- **Buckets:** 5h + 7-Day · 5h only · 7-Day only
+- **Language:** English · Deutsch
+- **Open Config:** Opens `~/.config/antigravity-menubar.conf` in your text editor
+
+## Manual Configuration
+
+All settings are stored in `~/.config/antigravity-menubar.conf` (and can also be overridden with environment variables):
 
 ```ini
 # Optional: query a remote host via SSH instead of local agy
-SSH_HOST=<ssh-host>
+# SSH_HOST=<ssh-host>
 
 # Optional: explicit path to local or remote agy binary
 # AGY_BIN=/opt/homebrew/bin/agy
 # REMOTE_AGY_BIN=$HOME/.local/bin/agy
 
-# Ring color mode: "color" (default) or "mono" (colorless)
+LANGUAGE=en
 COLOR_MODE=color
+DISPLAY_MODE=ring
+SHOW_RESET_TIME=clock
+TIME_FORMAT=24h
+SHOW_BUCKETS=both
+FONT_RENDERER=auto
 ```
 
-You can also toggle between colored and monochrome rings directly from the menu bar dropdown (**Kreise: Farblos aktivieren** / **Kreise: Farbig aktivieren**), which switches instantly using the local cache.
+## Privacy & Security
 
-## Regenerating the glyph atlas
+- Reads **only** the JSON output of the official `agy -p "/usage" --output-format json` command.
+- Consumes **zero** model tokens.
+- Sends **no** telemetry or third-party requests.
+- Stores only the last parsed quota JSON in `~/.cache/antigravity-menubar/last.json` for fast UI refreshes and offline fallback.
 
-The menu bar font glyphs (`Liberation Sans Regular 25px` `@2x`) are pre-packed into `GLYPH_ATLAS_B64` inside `antigravity-usage.2m.py` so runtime has zero font or image dependencies. To rebuild the atlas (requires `playwright-core` and Chromium):
+## Rebuilding the Fallback Glyph Atlas
+
+If you modify the fallback Python renderer characters:
 
 ```bash
 node scripts/build-glyph-atlas.mjs
