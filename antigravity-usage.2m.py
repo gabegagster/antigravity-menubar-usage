@@ -67,7 +67,7 @@ DEFAULTS = {
     "LANGUAGE": "en",
     "COLOR_MODE": "color",
     "DISPLAY_MODE": "ring",
-    "SHOW_RESET_TIME": "clock",
+    "SHOW_RESET_TIME": "countdown",
     "TIME_FORMAT": "24h",
     "SHOW_BUCKETS": "both",
     "SHOW_GROUPS": "gemini",
@@ -198,8 +198,8 @@ COLOR_MODE=color
 # Menu bar display mode: ring (default) | both | percent
 DISPLAY_MODE=ring
 
-# Reset label style: clock (default) | countdown | off
-SHOW_RESET_TIME=clock
+# Reset label style: countdown (default) | clock | off
+SHOW_RESET_TIME=countdown
 
 # Clock format: 24h (default) | 12h
 TIME_FORMAT=24h

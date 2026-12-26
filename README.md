@@ -1,12 +1,12 @@
 # Antigravity Menubar Usage (SwiftBar)
 
-Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** directly in the **macOS menu bar** – each circular progress ring paired directly with its own reset end time, with no hovering or clicking required.
+Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** directly in the **macOS menu bar** – each circular progress ring paired directly with its own remaining time until reset, with no hovering or clicking required.
 
 ![Antigravity Menubar Usage Preview](assets/preview.png)
 
 ## Why this plugin?
 
-- **Reset times always visible:** Each ring sits right beside its own reset time (`◯ 21:18   ◯ Tue 12:50`) – no popover required.
+- **Reset countdowns always visible:** Each ring sits right beside its remaining time until reset (`◯ 2h 30m   ◯ 2d 18h`, switchable to clock end time) – no popover required.
 - **Native macOS menu bar font & vibrancy:** During installation, a tiny optional AppKit helper (`render-pill.swift`) is compiled locally with `swiftc` defaulting to SF Pro Medium 13pt (`NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)`, matching the macOS clock) (with 11 switchable font presets under **Settings → Font** to match any macOS version or clock style). In **Monochrome** mode, the header renders as a true macOS `templateImage=` so the system applies native vibrancy and wallpaper shadow just like the clock and Battery Monitor. If `swiftc` isn't available, it falls back seamlessly to a built-in `@2x` Retina glyph renderer.
 - **Remote SSH out of the box:** Works with a local `agy` CLI on macOS *or* queries a remote Linux VM over SSH (`--ssh-host`).
 - **Transparent & zero dependencies:** Pure Python 3 standard library (compatible with macOS `/usr/bin/python3` 3.9+), calling only the official `agy -p "/usage" --output-format json` command. No third-party apps, no background daemons, no scraping.
@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usa
 | `--color` / `--mono` | – | `--color` | Colored (green/amber/red) or monochrome rings |
 | `--lang <val>` | `en` \| `de` | `en` | UI language (English or German) |
 | `--display <val>` | `ring` \| `both` \| `percent` | `ring` | Ring + label, Ring + `%` + label, or text only |
-| `--reset <val>` | `clock` \| `countdown` \| `off` | `clock` | End time, countdown, or hidden |
+| `--reset <val>` | `clock` \| `countdown` \| `off` | `countdown` | Countdown, end time, or hidden |
 | `--time <val>` | `24h` \| `12h` | `24h` | 24-hour or 12-hour clock format |
 | `--buckets <val>` | `both` \| `5h` \| `weekly` | `both` | Show both limits, 5h only, or 7-day only |
 | `--models <val>` | `gemini` \| `all` \| `3p` | `gemini` | Show Gemini only, Gemini + Claude/GPT, or Claude/GPT only |
@@ -75,7 +75,7 @@ All settings are stored in `~/.config/antigravity-menubar.conf` (and can also be
 LANGUAGE=en
 COLOR_MODE=color
 DISPLAY_MODE=ring
-SHOW_RESET_TIME=clock
+SHOW_RESET_TIME=countdown
 TIME_FORMAT=24h
 SHOW_BUCKETS=both
 SHOW_GROUPS=gemini
