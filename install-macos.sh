@@ -1327,10 +1327,72 @@ def make_header_pill_image(
 def make_single_ring_image(frac: float, mono: bool = False) -> str:
     width = 32
     height = 32
-    light_buf = bytearray(width * height * 4)
-    dark_buf = bytearray(width * height * 4)
-    _draw_ring(light_buf, dark_buf, width, height, 16.0, 16.0, 10.5, 2.1, frac, mono=mono)
-    return _encode_pair(light_buf, dark_buf, width, height)
+    cx = 16.0
+    cy = 16.0
+    radius = 10.5
+    half_stroke = 2.1
+    two_pi = 2.0 * math.pi
+    clamped = _clamp(float(frac))
+    pct = max(0, min(100, round(clamped * 100.0)))
+
+    if mono:
+        arc_col = (0, 0, 0, 255)
+        track_col = (0, 0, 0, 72)
+    else:
+        if pct <= 15:
+            arc_col = (255, 69, 58, 255)
+        elif pct <= 35:
+            arc_col = (255, 159, 10, 255)
+        else:
+            arc_col = (52, 199, 89, 255)
+        track_col = (142, 142, 147, 92)
+
+    buf = bytearray(width * height * 4)
+    pad = radius + half_stroke + 1.5
+    x0 = max(0, int(math.floor(cx - pad)))
+    x1 = min(width, int(math.ceil(cx + pad)))
+    y0 = max(0, int(math.floor(cy - pad)))
+    y1 = min(height, int(math.ceil(cy + pad)))
+
+    sweep = clamped * two_pi
+    start_x = cx
+    start_y = cy - radius
+    end_x = cx + radius * math.sin(sweep)
+    end_y = cy - radius * math.cos(sweep)
+
+    for y in range(y0, y1):
+        py = y + 0.5
+        dy = py - cy
+        row_offset = y * width * 4
+        for x in range(x0, x1):
+            px = x + 0.5
+            dx = px - cx
+            r = math.hypot(dx, dy)
+            d_track = abs(r - radius) - half_stroke
+            track_cov = _clamp(0.5 - d_track)
+
+            if clamped <= 0.001:
+                arc_cov = 0.0
+            elif clamped >= 0.999:
+                arc_cov = track_cov
+            else:
+                ang = math.atan2(dx, -dy) % two_pi
+                if ang <= sweep:
+                    dist_center = abs(r - radius)
+                else:
+                    d_start = math.hypot(px - start_x, py - start_y)
+                    d_end = math.hypot(px - end_x, py - end_y)
+                    dist_center = d_start if d_start < d_end else d_end
+                arc_cov = _clamp(0.5 - (dist_center - half_stroke))
+
+            if track_cov <= 0.0 and arc_cov <= 0.0:
+                continue
+
+            idx = row_offset + x * 4
+            buf[idx : idx + 4] = _composite_pixel(arc_col, arc_cov, track_col, track_cov)
+
+    png_bytes = encode_png_rgba(width, height, bytes(buf), dpi=144)
+    return base64.b64encode(png_bytes).decode("ascii")
 
 
 def load_config() -> dict:
@@ -1870,7 +1932,7 @@ def render_usage(
         if idx > 0:
             lines.append("---")
         gname = sanitize_line(str(group.get("name") or "Models"))
-        lines.append(f"{gname} | font=SFProText-Semibold")
+        lines.append(f"{gname} | font=SFProText-Semibold color=#1C1C1E,#FFFFFF")
         for bucket in group.get("buckets") or []:
             label = sanitize_line(format_bucket_label(bucket, strings))
             frac = frac_from_bucket(bucket)
@@ -1889,7 +1951,8 @@ def render_usage(
                     item_text = f"{label}: {pct}% · {strings['reset']} {full_ts}"
             else:
                 item_text = f"{label}: {pct}%"
-            lines.append(f"{item_text} | image={ring_img}")
+            img_param = f"templateImage={ring_img}" if is_mono else f"image={ring_img}"
+            lines.append(f"{item_text} | color=#1C1C1E,#FFFFFF {img_param}")
 
     lines.append("---")
     updated_dt = datetime.datetime.fromtimestamp(updated_ts).astimezone()
@@ -1904,7 +1967,7 @@ def render_usage(
         )
         lines.append(f"{strings['reason']}: {sanitize_line(stale_error)} | size=11")
     else:
-        lines.append(f"{strings['updated']}: {updated_str} | size=11")
+        lines.append(f"{strings['updated']}: {updated_str} | size=11 color=#6E6E73,#AEAEB2")
 
     lines.extend(_build_settings_submenu(effective_prefs, strings))
     lines.append(f"{strings['refresh']} | refresh=true")
