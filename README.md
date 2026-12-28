@@ -19,7 +19,7 @@ Requires [SwiftBar](https://github.com/swiftbar/SwiftBar) (installed automatical
 ### Option A: Local `agy` CLI on macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usage/main/install-macos.sh | bash
+curl -fsSL https://raw.githubusercontent.com/gabrielhimmelein/antigravity-menubar-usage/main/install-macos.sh | bash
 ```
 
 ### Option B: Remote `agy` over SSH
@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usa
 If `agy` is authenticated on a remote host (key-based SSH login without password prompt):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gabegagster/antigravity-menubar-usage/main/install-macos.sh | bash -s -- --ssh-host <ssh-host>
+curl -fsSL https://raw.githubusercontent.com/gabrielhimmelein/antigravity-menubar-usage/main/install-macos.sh | bash -s -- --ssh-host <ssh-host>
 ```
 
 ### Installer Flags
