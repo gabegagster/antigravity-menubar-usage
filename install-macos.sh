@@ -1932,7 +1932,7 @@ def render_usage(
         if idx > 0:
             lines.append("---")
         gname = sanitize_line(str(group.get("name") or "Models"))
-        lines.append(f"{gname} | font=SFProText-Semibold color=#1C1C1E,#FFFFFF")
+        lines.append(f"{gname} | font=SFProText-Semibold bash=/usr/bin/true terminal=false")
         for bucket in group.get("buckets") or []:
             label = sanitize_line(format_bucket_label(bucket, strings))
             frac = frac_from_bucket(bucket)
@@ -1952,7 +1952,7 @@ def render_usage(
             else:
                 item_text = f"{label}: {pct}%"
             img_param = f"templateImage={ring_img}" if is_mono else f"image={ring_img}"
-            lines.append(f"{item_text} | color=#1C1C1E,#FFFFFF {img_param}")
+            lines.append(f"{item_text} | bash=/usr/bin/true terminal=false {img_param}")
 
     lines.append("---")
     updated_dt = datetime.datetime.fromtimestamp(updated_ts).astimezone()
@@ -1967,7 +1967,7 @@ def render_usage(
         )
         lines.append(f"{strings['reason']}: {sanitize_line(stale_error)} | size=11")
     else:
-        lines.append(f"{strings['updated']}: {updated_str} | size=11 color=#6E6E73,#AEAEB2")
+        lines.append(f"{strings['updated']}: {updated_str} | size=11")
 
     lines.extend(_build_settings_submenu(effective_prefs, strings))
     lines.append(f"{strings['refresh']} | refresh=true")
