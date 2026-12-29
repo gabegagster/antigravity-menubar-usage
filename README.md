@@ -10,6 +10,7 @@ Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** direct
 - **Native macOS menu bar font & vibrancy:** During installation, a tiny optional AppKit helper (`render-pill.swift`) is compiled locally with `swiftc` defaulting to SF Pro Medium 13pt (`NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)`, matching the macOS clock) (with 11 switchable font presets under **Settings → Font** to match any macOS version or clock style). In **Monochrome** mode, the header renders as a true macOS `templateImage=` so the system applies native vibrancy and wallpaper shadow just like the clock and Battery Monitor. If `swiftc` isn't available, it falls back seamlessly to a built-in `@2x` Retina glyph renderer.
 - **Remote SSH out of the box:** Works with a local `agy` CLI on macOS *or* queries a remote Linux VM over SSH (`--ssh-host`).
 - **Transparent & zero dependencies:** Pure Python 3 standard library (compatible with macOS `/usr/bin/python3` 3.9+), calling only the official `agy -p "/usage" --output-format json` command. No third-party apps, no background daemons, no scraping.
+- **Battery-friendly defaults:** Refreshes every 5 minutes by default, caches dropdown ring PNGs in `~/.cache/antigravity-menubar/rings-v1.json`, and reuses SSH connections via `ControlMaster` (`ControlPersist=12m`, no keepalive wakeups) when querying a remote host.
 - **1-click Settings submenu:** Customize style, layout, reset format, clock format, visible buckets, and language directly from the menu bar dropdown with instant cache-backed re-rendering.
 
 ## Quick Install (macOS)
@@ -53,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/gabrielhimmelein/antigravity-menuba
 | `--buckets <val>` | `both` \| `5h` \| `weekly` | `both` | Show both limits, 5h only, or 7-day only |
 | `--models <val>` | `gemini` \| `all` \| `3p` | `gemini` | Show Gemini only, Gemini + Claude/GPT, or Claude/GPT only |
 | `--font <preset>` | `sf-medium-13`, `menubar`, etc. | `sf-medium-13` | Native macOS font preset (11 presets available) |
-| `--interval <val>` | e.g. `30s`, `1m`, `2m`, `5m` | `2m` | SwiftBar refresh interval |
+| `--interval <val>` | e.g. `30s`, `1m`, `2m`, `5m`, `10m` | `5m` | SwiftBar refresh interval |
 
 ## Settings Submenu
 
@@ -76,6 +77,9 @@ All settings are stored in `~/.config/antigravity-menubar.conf` (and can also be
 ```ini
 # Optional: query a remote host via SSH instead of local agy
 # SSH_HOST=<ssh-host>
+
+# Optional: reuse SSH connections across refreshes (on by default)
+# SSH_MULTIPLEX=on
 
 # Optional: explicit path to local or remote agy binary
 # AGY_BIN=/opt/homebrew/bin/agy

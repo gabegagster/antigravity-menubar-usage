@@ -11,7 +11,7 @@ TIME_FORMAT=""
 SHOW_BUCKETS=""
 SHOW_GROUPS=""
 FONT_PRESET=""
-INTERVAL="2m"
+INTERVAL="5m"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -97,7 +97,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --interval)
       if [[ $# -lt 2 || ! "${2:-}" =~ ^[0-9]+[smhd]$ ]]; then
-        echo "Error: --interval must match SwiftBar format (e.g. 30s, 1m, 2m, 5m)." >&2
+        echo "Error: --interval must match SwiftBar format (e.g. 30s, 1m, 2m, 5m, 10m)." >&2
         exit 1
       fi
       INTERVAL="$2"
@@ -118,7 +118,7 @@ Options:
   --buckets <both|5h|weekly>     Visible quota buckets (default: both)
   --models <gemini|all|3p>       Visible model groups (default: gemini)
   --font <preset>                Native macOS font preset (default: sf-medium-13)
-  --interval <30s|1m|2m|5m>      SwiftBar refresh interval (default: 2m)
+  --interval <30s|1m|2m|5m|10m>  SwiftBar refresh interval (default: 5m)
   -h, --help                     Show this help
 EOF
       exit 0
@@ -557,7 +557,7 @@ shopt -u nullglob
 cat <<'EOF' > "$PLUGIN_FILE"
 #!/usr/bin/env python3
 # <bitbar.title>Antigravity Gemini Usage</bitbar.title>
-# <bitbar.version>2.2</bitbar.version>
+# <bitbar.version>2.3</bitbar.version>
 # <bitbar.author>Gabriel Himmelein</bitbar.author>
 # <bitbar.desc>Shows Antigravity Gemini 5h and 7-day quota usage as circular progress rings paired directly with their reset times in the macOS menu bar.</bitbar.desc>
 # <bitbar.dependencies>python3,agy</bitbar.dependencies>
@@ -571,6 +571,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -587,7 +588,10 @@ import zlib
 CONFIG_PATH = pathlib.Path.home() / ".config" / "antigravity-menubar.conf"
 CACHE_PATH = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "last.json"
 FAST_REFRESH_MARKER = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "fast-refresh"
+RING_CACHE_PATH = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "rings-v1.json"
+SSH_SOCKET_DIR = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "ssh"
 NATIVE_RENDERER_PATH = pathlib.Path.home() / ".local" / "share" / "antigravity-menubar" / "render-pill"
+_RING_CACHE: dict[str, str] | None = None
 
 TRACK_DARK = (255, 255, 255, 62)
 TRACK_LIGHT = (0, 0, 0, 48)
@@ -741,6 +745,9 @@ CONFIG_TEMPLATE = """# Antigravity Menubar Usage configuration
 
 # Optional: query a remote host via SSH instead of local agy
 # SSH_HOST=<ssh-host>
+
+# Optional: reuse SSH connections across refreshes (on by default)
+# SSH_MULTIPLEX=on
 
 # Optional: explicit path to local or remote agy binary
 # AGY_BIN=/opt/homebrew/bin/agy
@@ -1324,7 +1331,44 @@ def make_header_pill_image(
     return _encode_pair(light_buf, dark_buf, width, height)
 
 
+def _load_ring_cache() -> dict[str, str]:
+    global _RING_CACHE
+    if _RING_CACHE is not None:
+        return _RING_CACHE
+    data: dict[str, str] = {}
+    if RING_CACHE_PATH.is_file():
+        try:
+            loaded = json.loads(RING_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = {
+                    str(k): str(v)
+                    for k, v in loaded.items()
+                    if isinstance(k, str) and isinstance(v, str)
+                }
+        except (OSError, ValueError):
+            data = {}
+    _RING_CACHE = data
+    return _RING_CACHE
+
+
+def _save_ring_cache(cache: dict[str, str]) -> None:
+    try:
+        RING_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = RING_CACHE_PATH.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(cache, separators=(",", ":")), encoding="utf-8")
+        os.replace(str(tmp_path), str(RING_CACHE_PATH))
+    except OSError:
+        pass
+
+
 def make_single_ring_image(frac: float, mono: bool = False) -> str:
+    pct = max(0, min(100, round(_clamp(float(frac)) * 100.0)))
+    cache_key = f"{'m' if mono else 'c'}{pct}"
+    ring_cache = _load_ring_cache()
+    cached_b64 = ring_cache.get(cache_key)
+    if cached_b64:
+        return cached_b64
+
     width = 32
     height = 32
     cx = 16.0
@@ -1332,8 +1376,7 @@ def make_single_ring_image(frac: float, mono: bool = False) -> str:
     radius = 10.5
     half_stroke = 2.1
     two_pi = 2.0 * math.pi
-    clamped = _clamp(float(frac))
-    pct = max(0, min(100, round(clamped * 100.0)))
+    clamped = pct / 100.0
 
     if mono:
         arc_col = (0, 0, 0, 255)
@@ -1392,7 +1435,10 @@ def make_single_ring_image(frac: float, mono: bool = False) -> str:
             buf[idx : idx + 4] = _composite_pixel(arc_col, arc_cov, track_col, track_cov)
 
     png_bytes = encode_png_rgba(width, height, bytes(buf), dpi=144)
-    return base64.b64encode(png_bytes).decode("ascii")
+    encoded = base64.b64encode(png_bytes).decode("ascii")
+    ring_cache[cache_key] = encoded
+    _save_ring_cache(ring_cache)
+    return encoded
 
 
 def load_config() -> dict:
@@ -1412,7 +1458,7 @@ def load_config() -> dict:
                     cfg[key] = value
         except OSError:
             pass
-    env_keys = ("AGY_BIN", "SSH_HOST", "REMOTE_AGY_BIN") + tuple(DEFAULTS.keys())
+    env_keys = ("AGY_BIN", "SSH_HOST", "REMOTE_AGY_BIN", "SSH_MULTIPLEX") + tuple(DEFAULTS.keys())
     for key in env_keys:
         env_val = os.environ.get(key)
         if env_val is not None:
@@ -1537,8 +1583,54 @@ def parse_json_output(raw: str, strings: dict) -> dict:
     return data
 
 
+def _ssh_control_socket_path(ssh_host: str) -> pathlib.Path:
+    host_hash = hashlib.sha256(ssh_host.encode("utf-8")).hexdigest()[:12]
+    try:
+        SSH_SOCKET_DIR.mkdir(parents=True, exist_ok=True)
+        os.chmod(str(SSH_SOCKET_DIR), 0o700)
+    except OSError:
+        pass
+    candidate = SSH_SOCKET_DIR / host_hash
+    if len(str(candidate)) > 90:
+        return pathlib.Path(f"/tmp/agy-ssh-{os.getuid()}-{host_hash}")
+    return candidate
+
+
+def _cleanup_ssh_control_socket(
+    sock_path: pathlib.Path,
+    ssh_host: str,
+    env: dict[str, str],
+) -> None:
+    try:
+        subprocess.run(
+            [
+                "ssh",
+                "-o", "BatchMode=yes",
+                "-o", f"ControlPath={sock_path}",
+                "-O", "exit",
+                ssh_host,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+            env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        if sock_path.exists():
+            sock_path.unlink()
+    except OSError:
+        pass
+
+
 def fetch_usage(cfg: dict, strings: dict) -> dict:
     ssh_host = cfg.get("SSH_HOST", "").strip()
+    env = build_subprocess_env()
+    sock_path: pathlib.Path | None = None
+    use_multiplex = False
+
     if ssh_host:
         remote_bin = cfg.get("REMOTE_AGY_BIN", "").strip() or "$HOME/.local/bin/agy"
         if remote_bin.startswith("$HOME/"):
@@ -1548,32 +1640,64 @@ def fetch_usage(cfg: dict, strings: dict) -> dict:
         else:
             quoted_bin = shlex.quote(remote_bin)
         remote_cmd = f'{quoted_bin} -p "/usage" --output-format json'
+        use_multiplex = cfg.get("SSH_MULTIPLEX", "on").strip().lower() not in (
+            "off",
+            "0",
+            "false",
+            "no",
+        )
         cmd = [
             "ssh",
+            "-n",
             "-o", "BatchMode=yes",
             "-o", "ConnectTimeout=8",
-            ssh_host,
-            remote_cmd,
         ]
+        if use_multiplex:
+            sock_path = _ssh_control_socket_path(ssh_host)
+            cmd.extend([
+                "-o", "ControlMaster=auto",
+                "-o", "ControlPersist=12m",
+                "-o", f"ControlPath={sock_path}",
+            ])
+        cmd.extend([ssh_host, remote_cmd])
     else:
         agy_bin = find_local_agy(cfg)
         if not agy_bin:
             raise FileNotFoundError(strings["err_agy_missing"])
         cmd = [agy_bin, "-p", "/usage", "--output-format", "json"]
 
+    def _run_cmd() -> subprocess.CompletedProcess:
+        try:
+            return subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=25,
+                check=False,
+                env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TimeoutError(strings["err_timeout"]) from exc
+        except OSError as exc:
+            raise RuntimeError(f"{strings['err_start']} {cmd[0]}: {exc}") from exc
+
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=25,
-            check=False,
-            env=build_subprocess_env(),
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise TimeoutError(strings["err_timeout"]) from exc
-    except OSError as exc:
-        raise RuntimeError(f"{strings['err_start']} {cmd[0]}: {exc}") from exc
+        proc = _run_cmd()
+    except TimeoutError:
+        if use_multiplex and sock_path is not None and sock_path.exists():
+            _cleanup_ssh_control_socket(sock_path, ssh_host, env)
+            proc = _run_cmd()
+        else:
+            raise
+
+    if (
+        proc.returncode == 255
+        and use_multiplex
+        and sock_path is not None
+        and sock_path.exists()
+    ):
+        _cleanup_ssh_control_socket(sock_path, ssh_host, env)
+        proc = _run_cmd()
 
     if proc.returncode != 0:
         err_text = (proc.stderr or proc.stdout or "").strip().splitlines()
