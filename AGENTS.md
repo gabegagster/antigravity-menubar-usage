@@ -1,11 +1,11 @@
-# Agents
+# AGENTS
 
-Project guidelines for contributors and coding agents working in `antigravity-menubar-usage`.
+Project guidelines for contributors and coding agents working in `antigravity-menubar-usage`. Keep this file named `AGENTS.md` (uppercase) so Antigravity loads it automatically.
 
-## Documentation Maintenance (`Design.md`)
+## Documentation Maintenance (`DESIGN.md`)
 
-- Maintain `Design.md` in the repository root.
-- Whenever you plan, implement, refactor, fix a bug, or update UI/UX or installation docs in this repository, update `Design.md` so it stays accurate to the real state of the project.
+- Maintain `DESIGN.md` in the repository root as a compact design overview (architecture, UI/UX decisions, technical constraints, verification status) organized into clear, self-contained milestones and tasks (`[x]` / `[ ]`) so a new session can pick up a single task without replanning.
+- After every commit or project change (planning, feature, refactoring, bugfix, UI/UX, or documentation), update `DESIGN.md`: mark completed tasks `[x]` and keep the documented final design aligned with the real state of the repository.
 
 ## Technical Constraints
 
