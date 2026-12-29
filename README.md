@@ -16,6 +16,15 @@ Displays your **Google Antigravity Gemini 5-hour and 7-day quota limits** direct
 
 Requires [SwiftBar](https://github.com/swiftbar/SwiftBar) (installed automatically via Homebrew if missing).
 
+### Easiest way (let Antigravity set it up)
+
+Paste this prompt into your Antigravity chat – it handles both **local macOS** and **remote SSH** setups and detects your `agy` CLI path automatically:
+
+> Install https://github.com/gabrielhimmelein/antigravity-menubar-usage for my macOS menu bar. First check whether you are running locally on macOS (`Darwin`) or on a remote Linux host:
+> 1. Locate the `agy` CLI binary (`command -v agy`, `~/.local/bin/agy`, `/opt/homebrew/bin/agy`, `/usr/local/bin/agy`, or inside `/Applications/Antigravity.app`) and verify `agy -p "/usage" --output-format json` works.
+> 2. If you are running locally on macOS, run `curl -fsSL https://raw.githubusercontent.com/gabrielhimmelein/antigravity-menubar-usage/main/install-macos.sh | bash -s -- --agy-bin "<found-path>"` (or omit `--agy-bin` so the installer installs `agy` if it is missing).
+> 3. If you are running on a remote Linux host, ask me for my macOS SSH alias from `~/.ssh/config` and give me the exact one-line macOS Terminal command using `--ssh-host <alias>` (plus setting `REMOTE_AGY_BIN=<found-path>` in `~/.config/antigravity-menubar.conf` if `agy` is not in the default remote path).
+
 ### Option A: Local `agy` CLI on macOS
 
 ```bash
