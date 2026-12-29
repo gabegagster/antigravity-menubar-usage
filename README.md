@@ -68,6 +68,8 @@ Click the menu bar item and open **Settings** to change any option with one clic
 - **Models:** Gemini only · Gemini + Claude/GPT · Claude/GPT only
 - **Font:** 11 macOS presets (`macOS Menu Bar (System)`, `SF Pro Regular/Medium/Semibold/Rounded`, `Helvetica Neue`)
 - **Language:** English · Deutsch
+- **Refresh Interval:** 1 min · 2 min · 5 min · 10 min · 15 min · 30 min
+- **Updates:** Every 12 hours · Every 24 hours · Weekly · Off · Check Now
 - **Open Config:** Opens `~/.config/antigravity-menubar.conf` in your text editor
 
 ## Manual Configuration
@@ -94,14 +96,16 @@ SHOW_BUCKETS=both
 SHOW_GROUPS=gemini
 FONT_RENDERER=auto
 FONT_PRESET=sf-medium-13
+# REFRESH_INTERVAL=5m
+CHECK_UPDATES=24h
 ```
 
 ## Privacy & Security
 
 - Reads **only** the JSON output of the official `agy -p "/usage" --output-format json` command.
 - Consumes **zero** model tokens.
-- Sends **no** telemetry or third-party requests.
-- Stores only the last parsed quota JSON in `~/.cache/antigravity-menubar/last.json` for fast UI refreshes and offline fallback.
+- Sends **no** telemetry. By default, checks the public GitHub Releases endpoint (`releases/latest`) at most once every 24 hours (configurable to `12h`, `24h`, `7d`, or `off`) to show an optional update notice – updates are **never** installed silently in the background. Disable anytime via **Settings → Updates → Off** (`CHECK_UPDATES=off`).
+- Stores only the last parsed quota JSON (`last.json`), cached dropdown rings (`rings-v1.json`), and update check timestamp (`update.json`) in `~/.cache/antigravity-menubar/`.
 
 ## Rebuilding the Fallback Glyph Atlas
 

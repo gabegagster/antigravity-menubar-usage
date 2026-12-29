@@ -12,6 +12,7 @@ SHOW_BUCKETS=""
 SHOW_GROUPS=""
 FONT_PRESET=""
 INTERVAL="5m"
+INTERVAL_EXPLICIT=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -101,6 +102,7 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       INTERVAL="$2"
+      INTERVAL_EXPLICIT=1
       shift 2
       ;;
     --help|-h)
@@ -137,11 +139,37 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 PLUGIN_DIR="$HOME/Library/Application Support/SwiftBar/Plugins"
-PLUGIN_FILE="$PLUGIN_DIR/antigravity-usage.${INTERVAL}.py"
 CONFIG_FILE="$HOME/.config/antigravity-menubar.conf"
 SUPPORT_DIR="$HOME/.local/share/antigravity-menubar"
 SWIFT_SRC="$SUPPORT_DIR/render-pill.swift"
 NATIVE_BIN="$SUPPORT_DIR/render-pill"
+
+read_config() {
+  local key="$1"
+  [[ -f "$CONFIG_FILE" ]] || return 1
+  awk -v k="$key" '
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      if (line !~ /^#/ && index(line, "=") > 0) {
+        ck = substr(line, 1, index(line, "=") - 1)
+        sub(/[ \t]+$/, "", ck)
+        if (ck == k) {
+          val = substr(line, index(line, "=") + 1)
+          sub(/^[ \t]+/, "", val)
+          sub(/[ \t]+$/, "", val)
+          if (length(val) >= 2 && ((substr(val, 1, 1) == "\"" && substr(val, length(val), 1) == "\"") || (substr(val, 1, 1) == "\047" && substr(val, length(val), 1) == "\047"))) {
+            val = substr(val, 2, length(val) - 2)
+          }
+          print val
+          found = 1
+          exit
+        }
+      }
+    }
+    END { if (!found) exit 1 }
+  ' "$CONFIG_FILE"
+}
 
 upsert_config() {
   local key="$1"
@@ -214,7 +242,13 @@ elif [[ -n "$AGY_BIN" ]]; then
   upsert_config "AGY_BIN" "$AGY_BIN"
   echo "Configured local agy binary: $AGY_BIN ($CONFIG_FILE)"
 else
-  if ! AGY_PATH="$(find_local_agy)"; then
+  EXISTING_SSH_HOST="$(read_config "SSH_HOST" || true)"
+  EXISTING_AGY_BIN="$(read_config "AGY_BIN" || true)"
+  if [[ -n "$EXISTING_SSH_HOST" ]]; then
+    echo "Keeping existing remote SSH host from config: $EXISTING_SSH_HOST"
+  elif [[ -n "$EXISTING_AGY_BIN" && -x "$EXISTING_AGY_BIN" ]]; then
+    echo "Keeping existing local agy binary from config: $EXISTING_AGY_BIN"
+  elif ! AGY_PATH="$(find_local_agy)"; then
     echo "Installing Antigravity CLI (agy) locally on macOS..."
     curl -fsSL https://antigravity.google/cli/install.sh | bash
     if ! AGY_PATH="$(find_local_agy)"; then
@@ -222,8 +256,10 @@ else
       echo "Check ~/.local/bin/agy or re-run with --ssh-host <host> or --agy-bin <path>." >&2
       exit 1
     fi
+    echo "Found local agy: $AGY_PATH"
+  else
+    echo "Found local agy: $AGY_PATH"
   fi
-  echo "Found local agy: $AGY_PATH"
 fi
 
 [[ -n "$COLOR_MODE" ]] && upsert_config "COLOR_MODE" "$COLOR_MODE"
@@ -234,6 +270,15 @@ fi
 [[ -n "$SHOW_BUCKETS" ]] && upsert_config "SHOW_BUCKETS" "$SHOW_BUCKETS"
 [[ -n "$SHOW_GROUPS" ]] && upsert_config "SHOW_GROUPS" "$SHOW_GROUPS"
 [[ -n "$FONT_PRESET" ]] && upsert_config "FONT_PRESET" "$FONT_PRESET"
+if [[ "$INTERVAL_EXPLICIT" -eq 1 ]]; then
+  upsert_config "REFRESH_INTERVAL" "$INTERVAL"
+else
+  EXISTING_INTERVAL="$(read_config "REFRESH_INTERVAL" || true)"
+  if [[ "$EXISTING_INTERVAL" =~ ^[0-9]+[smhd]$ ]]; then
+    INTERVAL="$EXISTING_INTERVAL"
+  fi
+fi
+PLUGIN_FILE="$PLUGIN_DIR/antigravity-usage.${INTERVAL}.py"
 
 mkdir -p "$SUPPORT_DIR"
 cat <<'SWIFT_EOF' > "$SWIFT_SRC"
@@ -557,7 +602,7 @@ shopt -u nullglob
 cat <<'EOF' > "$PLUGIN_FILE"
 #!/usr/bin/env python3
 # <bitbar.title>Antigravity Gemini Usage</bitbar.title>
-# <bitbar.version>2.3</bitbar.version>
+# <bitbar.version>2.4</bitbar.version>
 # <bitbar.author>Gabriel Himmelein</bitbar.author>
 # <bitbar.desc>Shows Antigravity Gemini 5h and 7-day quota usage as circular progress rings paired directly with their reset times in the macOS menu bar.</bitbar.desc>
 # <bitbar.dependencies>python3,agy</bitbar.dependencies>
@@ -583,14 +628,27 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 import zlib
+
+PLUGIN_VERSION = "2.4"
+GITHUB_REPO = "gabrielhimmelein/antigravity-menubar-usage"
+INSTALLER_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/install-macos.sh"
+RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_FALLBACK_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 
 CONFIG_PATH = pathlib.Path.home() / ".config" / "antigravity-menubar.conf"
 CACHE_PATH = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "last.json"
 FAST_REFRESH_MARKER = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "fast-refresh"
 RING_CACHE_PATH = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "rings-v1.json"
+UPDATE_CACHE_PATH = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "update.json"
 SSH_SOCKET_DIR = pathlib.Path.home() / ".cache" / "antigravity-menubar" / "ssh"
 NATIVE_RENDERER_PATH = pathlib.Path.home() / ".local" / "share" / "antigravity-menubar" / "render-pill"
+UPDATE_CHECK_TTLS = {"12h": 43200.0, "24h": 86400.0, "7d": 604800.0}
+UPDATE_ERROR_RETRY_TTL = 3600.0
+MANUAL_UPDATE_NOTICE_TTL = 120.0
+REFRESH_INTERVALS = ("1m", "2m", "5m", "10m", "15m", "30m")
 _RING_CACHE: dict[str, str] | None = None
 
 TRACK_DARK = (255, 255, 255, 62)
@@ -622,6 +680,7 @@ ALLOWED_SETTINGS = {
     "SHOW_GROUPS": ("gemini", "all", "3p"),
     "FONT_RENDERER": ("auto", "native", "builtin"),
     "FONT_PRESET": tuple(k for k, _ in FONT_PRESETS),
+    "CHECK_UPDATES": ("12h", "24h", "7d", "off"),
 }
 
 DEFAULTS = {
@@ -634,6 +693,7 @@ DEFAULTS = {
     "SHOW_GROUPS": "gemini",
     "FONT_RENDERER": "auto",
     "FONT_PRESET": "sf-medium-13",
+    "CHECK_UPDATES": "24h",
 }
 
 MONTHS_EN = [
@@ -688,6 +748,24 @@ STRINGS = {
         "models_3p": "Claude/GPT only",
         "font": "Font",
         "language": "Language",
+        "refresh_interval": "Refresh Interval",
+        "interval_1m": "1 min",
+        "interval_2m": "2 min",
+        "interval_5m": "5 min",
+        "interval_10m": "10 min",
+        "interval_15m": "15 min",
+        "interval_30m": "30 min",
+        "updates": "Updates",
+        "updates_12h": "Every 12 hours",
+        "updates_24h": "Every 24 hours",
+        "updates_7d": "Weekly",
+        "updates_off": "Off",
+        "updates_check_now": "Check Now",
+        "update_available": "Update available (v{version})",
+        "update_install": "Install Update in Terminal",
+        "update_release_page": "Open Release Page",
+        "update_up_to_date": "Up to date (v{version})",
+        "update_check_failed": "Update check failed",
         "open_config": "Open Config",
     },
     "de": {
@@ -736,6 +814,24 @@ STRINGS = {
         "models_3p": "Nur Claude/GPT",
         "font": "Schriftart",
         "language": "Sprache",
+        "refresh_interval": "Aktualisierungsintervall",
+        "interval_1m": "1 Min.",
+        "interval_2m": "2 Min.",
+        "interval_5m": "5 Min.",
+        "interval_10m": "10 Min.",
+        "interval_15m": "15 Min.",
+        "interval_30m": "30 Min.",
+        "updates": "Updates",
+        "updates_12h": "Alle 12 Stunden",
+        "updates_24h": "Alle 24 Stunden",
+        "updates_7d": "Wöchentlich",
+        "updates_off": "Aus",
+        "updates_check_now": "Jetzt prüfen",
+        "update_available": "Update verfügbar (v{version})",
+        "update_install": "Update im Terminal installieren",
+        "update_release_page": "Release-Seite öffnen",
+        "update_up_to_date": "Aktuell (v{version})",
+        "update_check_failed": "Update-Prüfung fehlgeschlagen",
         "open_config": "Konfiguration öffnen",
     },
 }
@@ -779,6 +875,12 @@ FONT_RENDERER=auto
 
 # Native macOS font preset (used when render-pill is compiled)
 FONT_PRESET=sf-medium-13
+
+# SwiftBar usage refresh interval: 1m | 2m | 5m (default) | 10m | 15m | 30m
+# REFRESH_INTERVAL=5m
+
+# Check GitHub Releases for updates: 12h | 24h (default) | 7d | off
+CHECK_UPDATES=24h
 """
 
 # Fallback @2x Retina glyph atlas (Liberation Sans Regular 25px) generated by scripts/build-glyph-atlas.mjs
@@ -942,6 +1044,11 @@ def _normalize_option(key: str, raw_val: str | None) -> str:
     val = str(raw_val).strip().lower()
     if key == "COLOR_MODE" and val in ("monochrome", "farblos"):
         return "mono"
+    if key == "CHECK_UPDATES":
+        if val in ("on", "true", "1", "yes"):
+            return "24h"
+        if val in ("false", "0", "no"):
+            return "off"
     if val in ALLOWED_SETTINGS[key]:
         return val
     return default
@@ -1458,7 +1565,13 @@ def load_config() -> dict:
                     cfg[key] = value
         except OSError:
             pass
-    env_keys = ("AGY_BIN", "SSH_HOST", "REMOTE_AGY_BIN", "SSH_MULTIPLEX") + tuple(DEFAULTS.keys())
+    env_keys = (
+        "AGY_BIN",
+        "SSH_HOST",
+        "REMOTE_AGY_BIN",
+        "SSH_MULTIPLEX",
+        "REFRESH_INTERVAL",
+    ) + tuple(DEFAULTS.keys())
     for key in env_keys:
         env_val = os.environ.get(key)
         if env_val is not None:
@@ -1865,15 +1978,240 @@ def sanitize_line(text: str) -> str:
     return text.replace("|", "/").replace("\n", " ").strip()
 
 
+def _parse_version(raw: str | None) -> tuple[int, ...] | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    if cleaned.lower().startswith("v"):
+        cleaned = cleaned[1:]
+    cleaned = cleaned.split("-", 1)[0].split("+", 1)[0].strip()
+    if not cleaned:
+        return None
+    parts = cleaned.split(".")
+    nums = []
+    for part in parts:
+        if not part.isdigit():
+            return None
+        nums.append(int(part))
+    return tuple(nums) if nums else None
+
+
+def _is_newer_version(latest: str | None, current: str = PLUGIN_VERSION) -> bool:
+    latest_parsed = _parse_version(latest)
+    current_parsed = _parse_version(current)
+    if not latest_parsed or not current_parsed:
+        return False
+    max_len = max(len(latest_parsed), len(current_parsed))
+    latest_padded = latest_parsed + (0,) * (max_len - len(latest_parsed))
+    current_padded = current_parsed + (0,) * (max_len - len(current_parsed))
+    return latest_padded > current_padded
+
+
+def _load_update_cache() -> dict | None:
+    if not UPDATE_CACHE_PATH.is_file():
+        return None
+    try:
+        loaded = json.loads(UPDATE_CACHE_PATH.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            return loaded
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _save_update_cache(data: dict) -> None:
+    try:
+        UPDATE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = UPDATE_CACHE_PATH.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+        os.replace(str(tmp_path), str(UPDATE_CACHE_PATH))
+    except OSError:
+        pass
+
+
+def _is_recent_manual_check(update_info: dict | None, now_ts: float) -> bool:
+    if not update_info or not update_info.get("manual"):
+        return False
+    try:
+        checked_at = float(update_info.get("checked_at") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return (now_ts - checked_at) < MANUAL_UPDATE_NOTICE_TTL
+
+
+def _fetch_latest_release_info(timeout: float = 3.0) -> tuple[str, str]:
+    req = urllib.request.Request(
+        RELEASES_API_URL,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"antigravity-menubar-usage/{PLUGIN_VERSION}",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected release payload")
+    tag_name = str(data.get("tag_name") or "").strip()
+    parsed = _parse_version(tag_name)
+    if not parsed:
+        raise ValueError("Invalid release tag")
+    clean_version = tag_name[1:] if tag_name.lower().startswith("v") else tag_name
+    html_url = str(data.get("html_url") or "").strip()
+    allowed_prefix = f"https://github.com/{GITHUB_REPO}/"
+    if not html_url.startswith(allowed_prefix):
+        html_url = RELEASES_FALLBACK_URL
+    return clean_version, html_url
+
+
+def check_for_updates(
+    force: bool = False,
+    schedule: str = "24h",
+    now_ts: float | None = None,
+) -> dict | None:
+    ts = time.time() if now_ts is None else now_ts
+    cached = _load_update_cache()
+    sched = str(schedule or "24h").strip().lower()
+    if sched in ("on", "true", "1", "yes"):
+        sched = "24h"
+    if not force:
+        ttl = UPDATE_CHECK_TTLS.get(sched)
+        if ttl is None:
+            if _is_recent_manual_check(cached, ts):
+                return cached
+            return None
+        if cached is not None:
+            try:
+                checked_at = float(cached.get("checked_at") or 0.0)
+            except (TypeError, ValueError):
+                checked_at = 0.0
+            effective_ttl = UPDATE_ERROR_RETRY_TTL if cached.get("error") else ttl
+            if checked_at > 0.0 and (ts - checked_at) < effective_ttl:
+                return cached
+
+    try:
+        latest_version, release_url = _fetch_latest_release_info()
+        info = {
+            "checked_at": ts,
+            "latest_version": latest_version,
+            "release_url": release_url,
+            "error": None,
+            "manual": bool(force),
+        }
+    except (OSError, urllib.error.URLError, ValueError) as exc:
+        info = {
+            "checked_at": ts,
+            "latest_version": (cached or {}).get("latest_version"),
+            "release_url": (cached or {}).get("release_url") or RELEASES_FALLBACK_URL,
+            "error": str(exc) or exc.__class__.__name__,
+            "manual": bool(force),
+        }
+    _save_update_cache(info)
+    return info
+
+
+def _detect_current_interval(script_path: pathlib.Path | None = None) -> str:
+    target = pathlib.Path(__file__) if script_path is None else script_path
+    match = re.match(r"^antigravity-usage\.([0-9]+[smhd])\.py$", target.name)
+    if match:
+        return match.group(1)
+    return "5m"
+
+
+def set_refresh_interval(
+    new_interval: str,
+    script_path: pathlib.Path | None = None,
+) -> int:
+    interval = str(new_interval or "").strip().lower()
+    if not re.match(r"^[0-9]+[smhd]$", interval):
+        sys.stderr.write(f"Invalid interval: {new_interval}\n")
+        return 2
+    update_config_key("REFRESH_INTERVAL", interval)
+    write_fast_refresh_marker()
+    cur_path = pathlib.Path(os.path.abspath(str(__file__ if script_path is None else script_path)))
+    if (
+        re.match(r"^antigravity-usage\.[0-9]+[smhd]\.py$", cur_path.name)
+        and not (cur_path.parent / ".git").exists()
+    ):
+        new_path = cur_path.with_name(f"antigravity-usage.{interval}.py")
+        if new_path != cur_path:
+            cur_path.rename(new_path)
+            for sibling in cur_path.parent.glob("antigravity-usage.*.py"):
+                if sibling != new_path:
+                    try:
+                        sibling.unlink()
+                    except OSError:
+                        pass
+    return 0
+
+
+def install_plugin_update() -> int:
+    interval = _detect_current_interval()
+    shell_cmd = (
+        f'curl -fsSL {shlex.quote(INSTALLER_URL)} '
+        f'| bash -s -- --interval {shlex.quote(interval)}'
+    )
+    print(f"Updating Antigravity Menubar Usage (current: v{PLUGIN_VERSION}, interval: {interval})...")
+    proc = subprocess.run(["bash", "-c", shell_cmd], check=False)
+    if proc.returncode == 0:
+        try:
+            if UPDATE_CACHE_PATH.exists():
+                UPDATE_CACHE_PATH.unlink()
+        except OSError:
+            pass
+    return proc.returncode
+
+
 def _python_exec_for_menu() -> str:
     if os.path.isfile("/usr/bin/python3") and os.access("/usr/bin/python3", os.X_OK):
         return "/usr/bin/python3"
     return sys.executable
 
 
-def _build_settings_submenu(prefs: dict, strings: dict) -> list[str]:
+def _build_update_notice_lines(
+    prefs: dict,
+    strings: dict,
+    update_info: dict | None,
+    now_ts: float,
+) -> list[str]:
+    if not update_info:
+        return []
+    show_notice = (prefs.get("CHECK_UPDATES") != "off") or _is_recent_manual_check(
+        update_info, now_ts
+    )
+    if not show_notice:
+        return []
+    latest_raw = update_info.get("latest_version")
+    if not _is_newer_version(latest_raw, PLUGIN_VERSION):
+        return []
+    latest_clean = str(latest_raw).strip()
+    if latest_clean.lower().startswith("v"):
+        latest_clean = latest_clean[1:]
+    release_url = str(update_info.get("release_url") or RELEASES_FALLBACK_URL).strip()
+    allowed_prefix = f"https://github.com/{GITHUB_REPO}/"
+    if not release_url.startswith(allowed_prefix):
+        release_url = RELEASES_FALLBACK_URL
     py_exec = _python_exec_for_menu()
     script_abs = os.path.abspath(__file__)
+    return [
+        strings["update_available"].format(version=sanitize_line(latest_clean)),
+        (
+            f"-- {strings['update_install']} | bash={py_exec} "
+            f"param1=\"{script_abs}\" param2=--install-update terminal=true refresh=true"
+        ),
+        f"-- {strings['update_release_page']} | href={release_url}",
+    ]
+
+
+def _build_settings_submenu(
+    prefs: dict,
+    strings: dict,
+    update_info: dict | None = None,
+    now_ts: float | None = None,
+) -> list[str]:
+    py_exec = _python_exec_for_menu()
+    script_abs = os.path.abspath(__file__)
+    ts = time.time() if now_ts is None else now_ts
+    current_interval = _detect_current_interval()
 
     def option_line(label: str, key: str, value: str) -> str:
         checked = " checked=true" if prefs[key] == value else ""
@@ -1881,6 +2219,35 @@ def _build_settings_submenu(prefs: dict, strings: dict) -> list[str]:
             f"---- {label} | bash={py_exec} param1=\"{script_abs}\" "
             f"param2=--set param3={key} param4={value} terminal=false refresh=true{checked}"
         )
+
+    interval_lines = [f"-- {strings['refresh_interval']}"] + [
+        (
+            f"---- {strings[f'interval_{val}']} | bash={py_exec} param1=\"{script_abs}\" "
+            f"param2=--set-interval param3={val} terminal=false"
+            + (" checked=true" if current_interval == val else "")
+        )
+        for val in REFRESH_INTERVALS
+    ]
+
+    updates_lines = [
+        f"-- {strings['updates']}",
+        option_line(strings["updates_12h"], "CHECK_UPDATES", "12h"),
+        option_line(strings["updates_24h"], "CHECK_UPDATES", "24h"),
+        option_line(strings["updates_7d"], "CHECK_UPDATES", "7d"),
+        option_line(strings["updates_off"], "CHECK_UPDATES", "off"),
+        "---- ---",
+        (
+            f"---- {strings['updates_check_now']} | bash={py_exec} "
+            f"param1=\"{script_abs}\" param2=--check-updates terminal=false refresh=true"
+        ),
+    ]
+    if _is_recent_manual_check(update_info, ts):
+        if update_info.get("error"):
+            updates_lines.append(f"---- {strings['update_check_failed']} | size=11")
+        elif not _is_newer_version(update_info.get("latest_version"), PLUGIN_VERSION):
+            updates_lines.append(
+                f"---- {strings['update_up_to_date'].format(version=PLUGIN_VERSION)} | size=11"
+            )
 
     return [
         strings["settings"],
@@ -1914,6 +2281,7 @@ def _build_settings_submenu(prefs: dict, strings: dict) -> list[str]:
         f"-- {strings['language']}",
         option_line("English", "LANGUAGE", "en"),
         option_line("Deutsch", "LANGUAGE", "de"),
+    ] + interval_lines + updates_lines + [
         "-- ---",
         (
             f"-- {strings['open_config']} | bash={py_exec} "
@@ -1929,6 +2297,7 @@ def render_usage(
     now: datetime.datetime | None = None,
     mono: bool | None = None,
     prefs: dict | None = None,
+    update_info: dict | None = None,
 ) -> list[str]:
     if now is None:
         now = datetime.datetime.now().astimezone()
@@ -2093,7 +2462,11 @@ def render_usage(
     else:
         lines.append(f"{strings['updated']}: {updated_str} | size=11")
 
-    lines.extend(_build_settings_submenu(effective_prefs, strings))
+    now_ts = now.timestamp()
+    lines.extend(_build_update_notice_lines(effective_prefs, strings, update_info, now_ts))
+    lines.extend(
+        _build_settings_submenu(effective_prefs, strings, update_info=update_info, now_ts=now_ts)
+    )
     lines.append(f"{strings['refresh']} | refresh=true")
     return lines
 
@@ -2104,18 +2477,31 @@ def _handle_cli_action(args: list[str]) -> int | None:
         value = args[2].strip().lower()
         if key == "COLOR_MODE" and value in ("monochrome", "farblos"):
             value = "mono"
+        if key == "CHECK_UPDATES":
+            if value in ("on", "true", "1", "yes"):
+                value = "24h"
+            elif value in ("false", "0", "no"):
+                value = "off"
         if key not in ALLOWED_SETTINGS or value not in ALLOWED_SETTINGS[key]:
             sys.stderr.write(f"Invalid setting: {key}={value}\n")
             return 2
         update_config_key(key, value)
         write_fast_refresh_marker()
         return 0
+    if len(args) >= 2 and args[0] == "--set-interval":
+        return set_refresh_interval(args[1])
     if len(args) >= 2 and args[0] == "--set-color-mode":
         target = args[1].strip().lower()
         mode = "mono" if target in ("mono", "monochrome", "farblos") else "color"
         update_config_key("COLOR_MODE", mode)
         write_fast_refresh_marker()
         return 0
+    if len(args) >= 1 and args[0] == "--check-updates":
+        check_for_updates(force=True, schedule="24h")
+        write_fast_refresh_marker()
+        return 0
+    if len(args) >= 1 and args[0] == "--install-update":
+        return install_plugin_update()
     if len(args) >= 1 and args[0] == "--open-config":
         return open_config_file()
     return None
@@ -2137,20 +2523,35 @@ def main(argv: list[str] | None = None) -> int:
         cached = load_cache()
         if cached is not None:
             cached_payload, cached_ts = cached
+            update_info = _load_update_cache()
             lines = render_usage(
                 cached_payload,
                 cached_ts,
                 stale_error=None,
                 now=now_dt,
                 prefs=prefs,
+                update_info=update_info,
             )
             sys.stdout.write("\n".join(lines) + "\n")
             return 0
 
+    update_info = check_for_updates(
+        force=False,
+        schedule=prefs["CHECK_UPDATES"],
+        now_ts=now_ts,
+    )
+
     try:
         payload = fetch_usage(cfg, strings)
         save_cache(payload, now_ts)
-        lines = render_usage(payload, now_ts, stale_error=None, now=now_dt, prefs=prefs)
+        lines = render_usage(
+            payload,
+            now_ts,
+            stale_error=None,
+            now=now_dt,
+            prefs=prefs,
+            update_info=update_info,
+        )
     except Exception as exc:
         err_msg = str(exc) or exc.__class__.__name__
         cached = load_cache()
@@ -2162,6 +2563,7 @@ def main(argv: list[str] | None = None) -> int:
                 stale_error=err_msg,
                 now=now_dt,
                 prefs=prefs,
+                update_info=update_info,
             )
         else:
             lines = [
@@ -2169,7 +2571,10 @@ def main(argv: list[str] | None = None) -> int:
                 "---",
                 f"{strings['error']}: {sanitize_line(err_msg)}",
             ]
-            lines.extend(_build_settings_submenu(prefs, strings))
+            lines.extend(_build_update_notice_lines(prefs, strings, update_info, now_ts))
+            lines.extend(
+                _build_settings_submenu(prefs, strings, update_info=update_info, now_ts=now_ts)
+            )
             lines.append(f"{strings['refresh']} | refresh=true")
 
     sys.stdout.write("\n".join(lines) + "\n")
