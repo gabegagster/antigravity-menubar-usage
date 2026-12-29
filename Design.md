@@ -15,7 +15,7 @@
 
 - **Paired ring + reset label**: Each circular progress ring sits directly beside its own reset countdown (`◯ 2h 30m   ◯ 2d 18h`) or clock end time rather than clustering both rings separately.
 - **Defaults**: `LANGUAGE=en`, `COLOR_MODE=color`, `DISPLAY_MODE=ring`, `SHOW_RESET_TIME=countdown`, `TIME_FORMAT=24h`, `SHOW_BUCKETS=both`, `SHOW_GROUPS=gemini`, `FONT_RENDERER=auto`, `FONT_PRESET=sf-medium-13`.
-- **Native macOS typography & vibrancy**: `sf-medium-13` matches the macOS menu bar clock and Battery Monitor. Monochrome mode emits `templateImage=` so macOS applies native menu bar vibrancy and wallpaper shadow.
+- **Native macOS typography & vibrancy**: `sf-medium-13` matches the macOS menu bar clock. Monochrome mode emits `templateImage=` so macOS applies native menu bar vibrancy and wallpaper shadow.
 - **Optional model groups**: Claude and GPT limits can be enabled (`gemini`, `all`, `3p`) from the `Settings` submenu without cluttering the default bar.
 - **SwiftBar v2.1.1 / macOS 26 dropdown compatibility**: Avoids inverted `image=light,dark` ternary behavior by emitting single PNGs (`templateImage=` for monochrome, theme-neutral `image=` for color). Dropdown header and bucket rows use `bash=/usr/bin/true terminal=false` without `color=` to avoid macOS 26 `willHighlight` hover bugs and dimmed disabled-menu text.
 - **Battery efficiency (v2.3)**: Default SwiftBar refresh interval increased from `2m` to `5m` (`-60%` periodic wakes). Dropdown ring PNGs are quantized by integer percentage and cached in memory + atomically on disk (`~/.cache/antigravity-menubar/rings-v1.json`) to skip pure-Python pixel loops on repeat runs. SSH mode uses `ControlMaster=auto` + `ControlPersist=12m` (intentionally without `ServerAliveInterval` keepalives), stores sockets under `~/.cache/antigravity-menubar/ssh/` (falling back to `/tmp/agy-ssh-<uid>-<hash>` when paths exceed 90 chars), recovers cleanly from stale sockets after sleep/wake, and allows opt-out via `SSH_MULTIPLEX=off`.
@@ -27,6 +27,6 @@
 - Python 3.9 syntax compatibility (`from __future__ import annotations`, AST/compile checks) and `bash -n` on `install-macos.sh` verified.
 - Embedded copies of `render-pill.swift` and `antigravity-usage.5m.py` inside `install-macos.sh` kept byte-for-byte in sync.
 - Ring cache (`rings-v1.json`) hit/miss parity, SSH control socket fallback, update version comparison, `12h`/`24h`/`7d`/`off`/error/manual update cache semantics, `set_refresh_interval` rename + `.git` guard, `render_usage` update/interval UI states, and `install-macos.sh` `read_config` preservation verified via isolated tests.
-- `README.md` updated with v2.4 update checker documentation and privacy disclosure.
+- `README.md` updated with v2.4 update checker documentation, privacy disclosure, and tightened native font/look & feel copy.
 - `assets/preview.png` visually inspected; no secrets, personal SSH aliases, or em-dashes in the repository.
 - Note: Native AppKit rendering (`swiftc -O`), SwiftBar runtime, and macOS menu bar visuals must be verified directly on macOS.
